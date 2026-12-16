@@ -10,6 +10,9 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
     return SDL_WinRTRunApp(SDL_main, nullptr);
 }
 #endif
+#include "archetypes.hpp"
+
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 
@@ -34,6 +37,7 @@ int main(int argc, char* argv[]) {
         if (SDL_IsGameController(i)) { controller = SDL_GameControllerOpen(i); break; }
     }
 
+    blitz::CaptainState captain;
     float px = 320.0f, py = 360.0f;
     float bx = 640.0f, by = 360.0f, bvx = 220.0f, bvy = 140.0f;
     bool running = true;
@@ -49,7 +53,25 @@ int main(int argc, char* argv[]) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) running = false;
-            if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_ESCAPE) running = false;
+            if (e.type == SDL_KEYDOWN) {
+                switch (e.key.keysym.sym) {
+                    case SDLK_ESCAPE: running = false; break;
+                    case SDLK_1: captain.selectArchetype(blitz::CaptainArchetype::Speedster); break;
+                    case SDLK_2: captain.selectArchetype(blitz::CaptainArchetype::Enforcer); break;
+                    case SDLK_3: captain.selectArchetype(blitz::CaptainArchetype::Sharpshooter); break;
+                    case SDLK_4: captain.selectArchetype(blitz::CaptainArchetype::Playmaker); break;
+                    case SDLK_TAB: captain.cycleArchetype(); break;
+                    case SDLK_SPACE: captain.tryActivateSignature(); break;
+                    default: break;
+                }
+            }
+            if (e.type == SDL_CONTROLLERBUTTONDOWN) {
+                if (e.cbutton.button == SDL_CONTROLLER_BUTTON_A) {
+                    captain.tryActivateSignature();
+                } else if (e.cbutton.button == SDL_CONTROLLER_BUTTON_LEFTSHOULDER) {
+                    captain.cycleArchetype();
+                }
+            }
         }
 
         const uint8_t* keys = SDL_GetKeyboardState(nullptr);
@@ -58,32 +80,35 @@ int main(int argc, char* argv[]) {
         if (keys[SDL_SCANCODE_D] || keys[SDL_SCANCODE_RIGHT]) dx += 1.0f;
         if (keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP]) dy -= 1.0f;
         if (keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN]) dy += 1.0f;
-        bool turbo = keys[SDL_SCANCODE_LSHIFT] != 0;
+        bool wantsTurbo = keys[SDL_SCANCODE_LSHIFT] != 0;
 
         if (controller) {
             float ax = SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_LEFTX) / 32767.0f;
             float ay = SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_LEFTY) / 32767.0f;
             if (std::fabs(ax) > 0.2f) dx = ax;
             if (std::fabs(ay) > 0.2f) dy = ay;
-            if (SDL_GameControllerGetButton(controller, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)) turbo = true;
+            if (SDL_GameControllerGetButton(controller, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)) wantsTurbo = true;
         }
 
         float len = std::hypot(dx, dy);
         if (len > 1.0f) { dx /= len; dy /= len; }
-        float speed = turbo ? 460.0f : 300.0f;
-        px += dx * speed * dt;
-        py += dy * speed * dt;
-        if (px < 80.0f) px = 80.0f; if (px > 1200.0f) px = 1200.0f;
-        if (py < 80.0f) py = 80.0f; if (py > 640.0f) py = 640.0f;
+        const bool isMoving = len > 0.01f;
+
+        captain.tick(dt, wantsTurbo, isMoving);
+        const float speed = captain.currentSpeed(wantsTurbo, isMoving);
+
+        px = std::clamp(px + dx * speed * dt, 80.0f, 1200.0f);
+        py = std::clamp(py + dy * speed * dt, 80.0f, 640.0f);
 
         bx += bvx * dt;
         by += bvy * dt;
         if (bx < 80.0f || bx > 1200.0f) bvx = -bvx;
         if (by < 80.0f || by > 640.0f) bvy = -bvy;
 
-        if (std::hypot(bx - px, by - py) < 32.0f) {
-            bvx = (bx - px) * 14.0f;
-            bvy = (by - py) * 14.0f;
+        if (std::hypot(bx - px, by - py) < captain.currentHitRadius()) {
+            const float impulse = captain.currentHitImpulse();
+            bvx = (bx - px) * impulse;
+            bvy = (by - py) * impulse;
         }
 
         SDL_SetRenderDrawColor(renderer, 16, 24, 40, 255);
@@ -96,8 +121,51 @@ int main(int argc, char* argv[]) {
         SDL_RenderDrawRect(renderer, &field);
         SDL_RenderDrawLine(renderer, 640, 60, 640, 660);
 
+        // Top HUD: 4 captain archetype pips, Turbo bar, and Signature bar
+        const auto& specs = blitz::allCaptainSpecs();
+        for (std::size_t i = 0; i < specs.size(); ++i) {
+            SDL_Rect pip{60 + static_cast<int>(i) * 44, 16, 36, 28};
+            const auto c = specs[i].primaryColor;
+            SDL_SetRenderDrawColor(renderer, c.r, c.g, c.b, 255);
+            SDL_RenderFillRect(renderer, &pip);
+            if (specs[i].archetype == captain.archetype) {
+                SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+                SDL_RenderDrawRect(renderer, &pip);
+            }
+        }
+
+        SDL_Rect turboBg{260, 18, 200, 10};
+        SDL_SetRenderDrawColor(renderer, 30, 41, 59, 255);
+        SDL_RenderFillRect(renderer, &turboBg);
+        SDL_Rect turboFill{260, 18, static_cast<int>(200.0f * captain.turbo), 10};
+        SDL_SetRenderDrawColor(renderer, 249, 115, 22, 255);
+        SDL_RenderFillRect(renderer, &turboFill);
+
+        SDL_Rect sigBg{260, 34, 200, 10};
+        SDL_SetRenderDrawColor(renderer, 30, 41, 59, 255);
+        SDL_RenderFillRect(renderer, &sigBg);
+        const float sigFrac = captain.isSignatureActive()
+            ? (captain.signatureActiveRemaining / captain.spec().signatureDuration)
+            : captain.signatureCooldownProgress();
+        SDL_Rect sigFill{260, 34, static_cast<int>(200.0f * std::clamp(sigFrac, 0.0f, 1.0f)), 10};
+        if (captain.isSignatureActive()) {
+            SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+        } else {
+            const auto c = captain.spec().primaryColor;
+            SDL_SetRenderDrawColor(renderer, c.r, c.g, c.b, 255);
+        }
+        SDL_RenderFillRect(renderer, &sigFill);
+
+        if (captain.isSignatureActive()) {
+            SDL_Rect auraRect{static_cast<int>(px - 24), static_cast<int>(py - 24), 48, 48};
+            SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+            SDL_RenderDrawRect(renderer, &auraRect);
+        }
+
         SDL_Rect playerRect{static_cast<int>(px - 18), static_cast<int>(py - 18), 36, 36};
-        SDL_SetRenderDrawColor(renderer, turbo ? 249 : 56, turbo ? 115 : 189, turbo ? 22 : 248, 255);
+        const bool usingTurbo = wantsTurbo && isMoving && captain.turbo > 0.0f;
+        const auto c = captain.spec().primaryColor;
+        SDL_SetRenderDrawColor(renderer, usingTurbo ? 249 : c.r, usingTurbo ? 115 : c.g, usingTurbo ? 22 : c.b, 255);
         SDL_RenderFillRect(renderer, &playerRect);
 
         SDL_Rect ballRect{static_cast<int>(bx - 10), static_cast<int>(by - 10), 20, 20};

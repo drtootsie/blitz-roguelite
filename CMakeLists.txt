@@ -9,6 +9,7 @@ find_package(SDL2 REQUIRED)
 
 set(SOURCES
     src/main.cpp
+    src/archetypes.cpp
 )
 
 if(CMAKE_SYSTEM_NAME STREQUAL "WindowsStore")
@@ -45,7 +46,10 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING AND NOT CMAKE_SYSTEM_NAME STREQUAL "WindowsStore")
-    add_executable(blitz_roguelite_tests tests/smoke_test.cpp)
+    add_executable(blitz_roguelite_tests
+        tests/smoke_test.cpp
+        src/archetypes.cpp
+    )
     target_include_directories(blitz_roguelite_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     if(MSVC)
         target_compile_options(blitz_roguelite_tests PRIVATE /W4)
