@@ -276,5 +276,111 @@ int main() {
     assert(pinballState.lastOutcome == blitz::PlayOutcome::Touchdown);
     assert(pinballState.scoreOffense == 10);
 
+    // 14. Wave 4: Halftime Chaos Modifiers (30s arcade twists)
+    // 14a. Halftime triggers once at 7 pts -> GamePhase::Halftime -> PreSnap
+    blitz::GameState htState{};
+    blitz::confirmDraftAndStart(htState, 0);
+    blitz::stepGame(htState, confirm, 1.0f / 60.0f); // Bracket -> PreSnap
+    blitz::finishPlay(htState, blitz::PlayOutcome::Touchdown, 100.0f);
+    assert(htState.scoreOffense == 7);
+    assert(htState.phase == blitz::GamePhase::PlayOver);
+    blitz::stepGame(htState, confirm, 1.0f / 60.0f); // PlayOver -> Halftime
+    assert(htState.phase == blitz::GamePhase::Halftime);
+    assert(htState.halftimeTriggered);
+    assert(htState.activeHalftimeChaos != blitz::HalftimeChaosId::None);
+    assert(std::abs(htState.halftimeChaosTimer - blitz::kHalftimeChaosDuration) < 1e-4f);
+    blitz::stepGame(htState, confirm, 1.0f / 60.0f); // Halftime -> PreSnap
+    assert(htState.phase == blitz::GamePhase::PreSnap);
+
+    // 14b. Golden Ball 2x Pts doubles TD score (7 -> 14) and expires after 30s
+    blitz::activateHalftimeChaos(htState, blitz::HalftimeChaosId::GoldenBall, 30.0f);
+    assert(blitz::isHalftimeChaosActive(htState, blitz::HalftimeChaosId::GoldenBall));
+    htState.scoreOffense = 0;
+    blitz::finishPlay(htState, blitz::PlayOutcome::Touchdown, 100.0f);
+    assert(htState.scoreOffense == 14);
+
+    // Timer counts down during LivePlay and clears modifier at 0
+    blitz::startNewDrive(htState, 20.0f);
+    htState.halftimeChaosTimer = 0.02f;
+    blitz::stepGame(htState, confirm, 1.0f / 60.0f); // PreSnap -> LivePlay
+    blitz::stepGame(htState, blitz::InputState{}, 0.03f);
+    assert(htState.halftimeChaosTimer == 0.0f);
+    assert(htState.activeHalftimeChaos == blitz::HalftimeChaosId::None);
+
+    // 14c. Low Gravity increases pass hangtime
+    blitz::GameState lowGravState{};
+    blitz::confirmDraftAndStart(lowGravState, 0);
+    blitz::stepGame(lowGravState, confirm, 1.0f / 60.0f);
+    blitz::stepGame(lowGravState, confirm, 1.0f / 60.0f);
+    blitz::activateHalftimeChaos(lowGravState, blitz::HalftimeChaosId::LowGravity, 30.0f);
+    assert(blitz::throwPassToReceiver(lowGravState, 1));
+    assert(lowGravState.ball.maxFlightTime > 0.8f);
+
+    // 14d. Bumper Turf bounces carrier & stuns defender on sideline
+    blitz::GameState bumperState{};
+    blitz::confirmDraftAndStart(bumperState, 0);
+    blitz::stepGame(bumperState, confirm, 1.0f / 60.0f);
+    blitz::stepGame(bumperState, confirm, 1.0f / 60.0f);
+    blitz::activateHalftimeChaos(bumperState, blitz::HalftimeChaosId::BumperTurf, 30.0f);
+    bumperState.offense[0].y = blitz::kFieldTopY + 18.0f;
+    bumperState.defense[1].y = blitz::kFieldTopY + 10.0f;
+    const float preBounceX = bumperState.offense[0].x;
+    blitz::stepGame(bumperState, blitz::InputState{}, 1.0f / 60.0f);
+    assert(bumperState.offense[0].x > preBounceX);
+    assert(bumperState.offense[0].y > blitz::kFieldTopY + 30.0f);
+    assert(bumperState.defense[1].stunTimer > 0.4f);
+
+    // 15. Wave 4: Curse / Risk-Reward Pact Shrine & Modifiers
+    // 15a. Bracket -> X -> CursePact -> Accept/Decline
+    blitz::GameState curseState{};
+    blitz::confirmDraftAndStart(curseState, 0);
+    assert(curseState.phase == blitz::GamePhase::Bracket);
+    blitz::InputState openCurse{};
+    openCurse.actionXPressed = true;
+    blitz::stepGame(curseState, openCurse, 1.0f / 60.0f);
+    assert(curseState.phase == blitz::GamePhase::CursePact);
+    assert(curseState.curseChoiceCount == 2);
+    blitz::stepGame(curseState, navRight, 1.0f / 60.0f);
+    assert(curseState.selectedCurseChoice == 1);
+    const blitz::CurseId pickedCurse = curseState.curseChoices[1];
+    blitz::stepGame(curseState, confirm, 1.0f / 60.0f); // Accept pact
+    assert(curseState.phase == blitz::GamePhase::Bracket);
+    assert(curseState.cursePactOfferedThisRound);
+    assert(blitz::hasCurse(curseState, pickedCurse));
+
+    // 15b. GlassCannon: 2x TD score (14 pts) & No Turbo Regen
+    blitz::GameState gcState{};
+    blitz::confirmDraftAndStart(gcState, 0);
+    blitz::grantCurse(gcState, blitz::CurseId::GlassCannon);
+    blitz::stepGame(gcState, confirm, 1.0f / 60.0f); // Bracket -> PreSnap
+    blitz::stepGame(gcState, confirm, 1.0f / 60.0f); // PreSnap -> LivePlay
+    gcState.turboMeter = 50.0f;
+    blitz::stepGame(gcState, sprint, 1.0f / 60.0f); // drain turbo
+    const float drainedTurbo = gcState.turboMeter;
+    assert(drainedTurbo < 50.0f);
+    blitz::stepGame(gcState, blitz::InputState{}, 0.05f); // no regen!
+    assert(std::abs(gcState.turboMeter - drainedTurbo) < 1e-4f);
+    blitz::finishPlay(gcState, blitz::PlayOutcome::Touchdown, 100.0f);
+    assert(gcState.scoreOffense == 14);
+
+    // 15c. SuddenDeath: First score wins match immediately (target score = 1)
+    blitz::GameState sdState{};
+    blitz::confirmDraftAndStart(sdState, 0);
+    blitz::grantCurse(sdState, blitz::CurseId::SuddenDeath);
+    assert(blitz::getMatchTargetScore(sdState) == 1);
+    blitz::stepGame(sdState, confirm, 1.0f / 60.0f); // Bracket -> PreSnap
+    blitz::finishPlay(sdState, blitz::PlayOutcome::Touchdown, 100.0f);
+    assert(sdState.scoreOffense >= 1);
+    blitz::stepGame(sdState, confirm, 1.0f / 60.0f); // PlayOver -> MatchOver immediately
+    assert(sdState.phase == blitz::GamePhase::MatchOver);
+    assert(sdState.tournament.wins == 1);
+
+    // 15d. BloodPact: +3 TD pts (10 pts total)
+    blitz::GameState bpState{};
+    blitz::confirmDraftAndStart(bpState, 0);
+    blitz::grantCurse(bpState, blitz::CurseId::BloodPact);
+    blitz::finishPlay(bpState, blitz::PlayOutcome::Touchdown, 100.0f);
+    assert(bpState.scoreOffense == 10);
+
     return 0;
 }

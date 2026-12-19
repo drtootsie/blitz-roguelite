@@ -317,7 +317,67 @@ void renderBracketScreen(SDL_Renderer* r, const blitz::GameState& state) {
     drawText(r, px + 32, py + 362, 2, "SCOUTING REPORT:", 250, 204, 21);
     drawText(r, px + 32, py + 394, 1, scout.scoutingTip, 226, 232, 240);
 
-    drawText(r, 120, 646, 2, "A / SPACE: PLAY MATCH   Y / D-PAD: TOGGLE BOSS SCOUT   TAB / BACK: DRAFT", 226, 232, 240);
+    drawText(r, 80, 646, 2,
+             state.cursePactOfferedThisRound
+                 ? "A / SPACE: PLAY MATCH   Y: BOSS SCOUT   TAB / BACK: DRAFT"
+                 : "A / SPACE: PLAY MATCH   X: CURSE PACT   Y: BOSS SCOUT   TAB: DRAFT",
+             226, 232, 240);
+}
+
+void renderCursePactScreen(SDL_Renderer* r, const blitz::GameState& state) {
+    SDL_SetRenderDrawColor(r, 15, 23, 42, 255);
+    SDL_RenderClear(r);
+
+    drawText(r, 310, 42, 4, "CURSE PACT SHRINE", 244, 63, 94);
+    drawText(r, 300, 92, 2, "HIGH-STAKES RISK-REWARD MODIFIERS", 203, 213, 225);
+
+    const int count = state.curseChoiceCount;
+    const int cardW = 460;
+    const int cardH = 340;
+    const int gap = 48;
+    const int totalW = count * cardW + (count > 1 ? (count - 1) * gap : 0);
+    const int startX = (1280 - totalW) / 2;
+    const int cardY = 160;
+
+    for (int i = 0; i < count; ++i) {
+        const auto curseId = state.curseChoices[static_cast<size_t>(i)];
+        const auto& spec = blitz::getCurseSpec(curseId);
+        const bool selected = (state.selectedCurseChoice == i);
+        const int cx = startX + i * (cardW + gap);
+
+        SDL_Rect card{cx, cardY, cardW, cardH};
+        SDL_SetRenderDrawColor(r, selected ? 35 : 20, selected ? 25 : 28, selected ? 50 : 45, 255);
+        SDL_RenderFillRect(r, &card);
+
+        if (selected) {
+            SDL_SetRenderDrawColor(r, spec.r, spec.g, spec.b, 255);
+            SDL_Rect b1{cx - 3, cardY - 3, cardW + 6, cardH + 6};
+            SDL_RenderDrawRect(r, &b1);
+            SDL_Rect b2{cx - 2, cardY - 2, cardW + 4, cardH + 4};
+            SDL_RenderDrawRect(r, &b2);
+        } else {
+            SDL_SetRenderDrawColor(r, 51, 65, 85, 255);
+            SDL_RenderDrawRect(r, &card);
+        }
+
+        drawText(r, cx + 24, cardY + 28, 2, "PACT MODIFIER", 148, 163, 184);
+        drawText(r, cx + 24, cardY + 64, 2, spec.name, spec.r, spec.g, spec.b);
+
+        SDL_Rect rewardBox{cx + 20, cardY + 122, cardW - 40, 78};
+        SDL_SetRenderDrawColor(r, 15, 23, 42, 255);
+        SDL_RenderFillRect(r, &rewardBox);
+        drawText(r, cx + 32, cardY + 152, 2, spec.rewardLine, 74, 222, 128);
+
+        SDL_Rect riskBox{cx + 20, cardY + 216, cardW - 40, 78};
+        SDL_SetRenderDrawColor(r, 45, 15, 25, 255);
+        SDL_RenderFillRect(r, &riskBox);
+        drawText(r, cx + 32, cardY + 246, 2, spec.riskLine, 248, 113, 113);
+    }
+
+    char curseBuf[64];
+    std::snprintf(curseBuf, sizeof(curseBuf), "ACTIVE CURSES: %d/3", blitz::countOwnedCurses(state));
+    drawText(r, 490, 540, 2, curseBuf, 244, 63, 94);
+    drawText(r, 200, 616, 2, "D-PAD / STICK: PICK   A / SPACE: ACCEPT PACT   B / K: DECLINE", 226, 232, 240);
 }
 
 void renderRelicDraftScreen(SDL_Renderer* r, const blitz::GameState& state) {
@@ -462,7 +522,8 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
                            ggX + 1, static_cast<int>(blitz::kFieldBottomY) + shakeY);
     }
 
-    if (blitz::hasRelic(state, blitz::RelicId::BumperWalls)) {
+    if (blitz::hasRelic(state, blitz::RelicId::BumperWalls) ||
+        blitz::isHalftimeChaosActive(state, blitz::HalftimeChaosId::BumperTurf)) {
         SDL_SetRenderDrawColor(r, 74, 222, 128, 255);
         SDL_Rect topRail{static_cast<int>(blitz::kFieldLeftX) + shakeX,
                          static_cast<int>(blitz::kFieldTopY) + shakeY - 3,
@@ -536,10 +597,22 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
     const int toGo = static_cast<int>(std::max(1.0f, std::round(state.firstDownLineYards - state.lineOfScrimmageYards)));
     std::snprintf(hudBuf, sizeof(hudBuf), "R%d/4 VS %s   OFF %d - %d DEF (TO %d)   DN %d & %d   YD %d",
                   state.tournament.currentRound + 1, opp.name,
-                  state.scoreOffense, state.scoreDefense, blitz::kMatchTargetScore,
+                  state.scoreOffense, state.scoreDefense, blitz::getMatchTargetScore(state),
                   state.down, toGo,
                   static_cast<int>(std::round(state.lineOfScrimmageYards)));
     drawText(r, 80, 24, 2, hudBuf, 248, 250, 252);
+
+    if (state.halftimeChaosTimer > 0.0f && state.activeHalftimeChaos != blitz::HalftimeChaosId::None) {
+        const auto& chaos = blitz::getHalftimeChaosSpec(state.activeHalftimeChaos);
+        char chaosBuf[96];
+        std::snprintf(chaosBuf, sizeof(chaosBuf), "CHAOS: %s (%dS)",
+                      chaos.name, static_cast<int>(std::ceil(state.halftimeChaosTimer)));
+        drawText(r, 80, 52, 2, chaosBuf, chaos.r, chaos.g, chaos.b);
+    } else if (blitz::countOwnedCurses(state) > 0) {
+        char curseHud[64];
+        std::snprintf(curseHud, sizeof(curseHud), "CURSE PACT ACTIVE (%d)", blitz::countOwnedCurses(state));
+        drawText(r, 80, 52, 2, curseHud, 244, 63, 94);
+    }
 
     // Archetype + Turbo + Signature HUD
     drawText(r, 80, 668, 2, spec.name, spec.r, spec.g, spec.b);
@@ -558,7 +631,18 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
     drawText(r, 930, 668, 2, "TAB/BACK: DRAFT", 148, 163, 184);
 
     // Center Banners
-    if (state.phase == blitz::GamePhase::PreSnap) {
+    if (state.phase == blitz::GamePhase::Halftime) {
+        const auto& chaos = blitz::getHalftimeChaosSpec(state.activeHalftimeChaos);
+        SDL_Rect banner{240, 240, 800, 210};
+        SDL_SetRenderDrawColor(r, 15, 23, 42, 245);
+        SDL_RenderFillRect(r, &banner);
+        SDL_SetRenderDrawColor(r, chaos.r, chaos.g, chaos.b, 255);
+        SDL_RenderDrawRect(r, &banner);
+        drawText(r, 380, 266, 3, "HALFTIME CHAOS! (30S)", 250, 204, 21);
+        drawText(r, 330, 320, 3, chaos.name, chaos.r, chaos.g, chaos.b);
+        drawText(r, 330, 368, 2, chaos.desc, 226, 232, 240);
+        drawText(r, 360, 412, 2, "PRESS A / SPACE TO KICK OFF", 74, 222, 128);
+    } else if (state.phase == blitz::GamePhase::PreSnap) {
         SDL_Rect banner{350, 320, 580, 64};
         SDL_SetRenderDrawColor(r, 15, 23, 42, 220);
         SDL_RenderFillRect(r, &banner);
@@ -733,6 +817,8 @@ int main(int argc, char* argv[]) {
             renderBracketScreen(renderer, state);
         } else if (state.phase == blitz::GamePhase::RelicDraft) {
             renderRelicDraftScreen(renderer, state);
+        } else if (state.phase == blitz::GamePhase::CursePact) {
+            renderCursePactScreen(renderer, state);
         } else {
             renderField(renderer, state);
         }
