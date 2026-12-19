@@ -9,8 +9,8 @@ Inspired by *Tape to Tape*, *NFL Blitz*, and *NFL Street*. *(Basketball moved to
 - [x] **Duo / Synergy Relics (*Hades* / *Enter the Gungeon*):** Combining compatible relics unlocks evolved *Duo Relics* (e.g., *Explosive Tackles* + *Magnetic Ball* = *Shockwave Blitz*).
 - [x] **Halftime Chaos Modifiers (*Mario Party*):** Random 30-second arcade twists (*Golden Ball 2x Pts*, *Low Gravity*, *Bumper Turf*).
 - [x] **Curse / Risk-Reward Modifiers:** High-stakes pact nodes (e.g., *2x Score / No Turbo Regen*, *Sudden Death Overtime*).
-- [ ] **Locker Room Meta-Shop & Currency:** Spend Trophy Tokens between runs to unlock new captains, stadiums, and starting relics.
-- [ ] **Persistent Achievements (`SDL_GetPrefPath`):** *Boomshakalaka (10 On-Fire streaks)*, *No Flags Allowed (50 late hits)*, *Triple-Sport Champion*.
+- [x] **Locker Room Meta-Shop & Currency:** Spend Trophy Tokens between runs to unlock new captains, stadiums, and starting relics.
+- [x] **Persistent Achievements (`SDL_GetPrefPath`):** *Boomshakalaka (10 On-Fire streaks)*, *No Flags Allowed (50 late hits)*, *Triple-Sport Champion*.
 
 ## 2. Football Mode (NFL Blitz / NFL Street)
 - [ ] **5v5 No-Penalty Blitz Rules:** 30-yard first downs, unlimited late hits after the whistle, and instant turnover fumbles.

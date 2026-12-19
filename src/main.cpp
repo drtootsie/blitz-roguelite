@@ -16,11 +16,14 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 
 #include "blitz_core.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <string>
+#include <vector>
 
 namespace {
 
@@ -30,7 +33,7 @@ struct Glyph5x7 {
     uint8_t rows[7];
 };
 
-constexpr std::array<Glyph5x7, 46> kFont5x7{{
+constexpr std::array<Glyph5x7, 49> kFont5x7{{
     {' ', {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}},
     {'A', {0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11}},
     {'B', {0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E}},
@@ -76,7 +79,10 @@ constexpr std::array<Glyph5x7, 46> kFont5x7{{
     {'.', {0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x04}},
     {'&', {0x0C, 0x12, 0x14, 0x08, 0x15, 0x12, 0x0D}},
     {'(', {0x02, 0x04, 0x08, 0x08, 0x08, 0x04, 0x02}},
-    {')', {0x08, 0x04, 0x02, 0x02, 0x02, 0x04, 0x08}}
+    {')', {0x08, 0x04, 0x02, 0x02, 0x02, 0x04, 0x08}},
+    {',', {0x00, 0x00, 0x00, 0x00, 0x04, 0x04, 0x08}},
+    {'%', {0x19, 0x1A, 0x02, 0x04, 0x08, 0x0B, 0x13}},
+    {'=', {0x00, 0x00, 0x1F, 0x00, 0x1F, 0x00, 0x00}}
 }};
 
 const uint8_t* findGlyph(char c) {
@@ -122,19 +128,26 @@ void renderDraftScreen(SDL_Renderer* r, const blitz::GameState& state) {
     SDL_SetRenderDrawColor(r, 15, 23, 42, 255);
     SDL_RenderClear(r);
 
-    drawText(r, 320, 44, 4, "BLITZ ROGUELITE", 250, 204, 21);
-    drawText(r, 345, 92, 2, "CAPTAIN & ARCHETYPE DRAFT", 148, 163, 184);
+    drawText(r, 320, 34, 4, "BLITZ ROGUELITE", 250, 204, 21);
+    drawText(r, 345, 80, 2, "CAPTAIN & ARCHETYPE DRAFT", 148, 163, 184);
 
-    const int cardW = 268;
-    const int cardH = 420;
-    const int gap = 24;
-    const int startX = (1280 - (4 * cardW + 3 * gap)) / 2;
-    const int cardY = 148;
+    std::vector<blitz::ArchetypeId> unlocked;
+    for (const auto& spec : blitz::kArchetypes) {
+        if (blitz::isCaptainUnlocked(state.meta, spec.id)) {
+            unlocked.push_back(spec.id);
+        }
+    }
+    const int count = static_cast<int>(unlocked.size());
+    const int cardW = (count <= 4) ? 268 : ((count == 5) ? 224 : 192);
+    const int cardH = 410;
+    const int gap = (count <= 4) ? 24 : ((count == 5) ? 18 : 14);
+    const int startX = (1280 - (count * cardW + (count - 1) * gap)) / 2;
+    const int cardY = 128;
 
-    for (size_t i = 0; i < blitz::kArchetypes.size(); ++i) {
-        const auto& spec = blitz::kArchetypes[i];
-        const bool selected = (static_cast<size_t>(state.selectedArchetype) == i);
-        const int cx = startX + static_cast<int>(i) * (cardW + gap);
+    for (int idx = 0; idx < count; ++idx) {
+        const auto& spec = blitz::getArchetypeSpec(unlocked[static_cast<size_t>(idx)]);
+        const bool selected = (state.selectedArchetype == spec.id);
+        const int cx = startX + idx * (cardW + gap);
 
         SDL_Rect card{cx, cardY, cardW, cardH};
         SDL_SetRenderDrawColor(r, selected ? 30 : 20, selected ? 41 : 28, selected ? 59 : 45, 255);
@@ -152,37 +165,289 @@ void renderDraftScreen(SDL_Renderer* r, const blitz::GameState& state) {
         }
 
         // Captain emblem
-        SDL_Rect emblem{cx + 20, cardY + 20, 40, 40};
+        SDL_Rect emblem{cx + 14, cardY + 18, 34, 34};
         SDL_SetRenderDrawColor(r, spec.r, spec.g, spec.b, 255);
         SDL_RenderFillRect(r, &emblem);
 
-        drawText(r, cx + 72, cardY + 22, 2, spec.roleTag, 148, 163, 184);
-        drawText(r, cx + 20, cardY + 76, 3, spec.name, spec.r, spec.g, spec.b);
+        drawText(r, cx + 56, cardY + 22, (count <= 4) ? 2 : 1, spec.roleTag, 148, 163, 184);
+        drawText(r, cx + 14, cardY + 68, (count <= 4) ? 3 : 2, spec.name, spec.r, spec.g, spec.b);
 
         // Stat bars
-        drawText(r, cx + 20, cardY + 126, 2, "SPD", 226, 232, 240);
-        drawStatBar(r, cx + 76, cardY + 128, 168, 12, spec.turboSpeed / 560.0f, spec.r, spec.g, spec.b);
+        const int barW = cardW - 88;
+        drawText(r, cx + 14, cardY + 116, 2, "SPD", 226, 232, 240);
+        drawStatBar(r, cx + 68, cardY + 118, barW, 12, spec.turboSpeed / 560.0f, spec.r, spec.g, spec.b);
 
-        drawText(r, cx + 20, cardY + 160, 2, "PAS", 226, 232, 240);
-        drawStatBar(r, cx + 76, cardY + 162, 168, 12, spec.passSpeed / 950.0f, spec.r, spec.g, spec.b);
+        drawText(r, cx + 14, cardY + 150, 2, "PAS", 226, 232, 240);
+        drawStatBar(r, cx + 68, cardY + 152, barW, 12, spec.passSpeed / 950.0f, spec.r, spec.g, spec.b);
 
-        drawText(r, cx + 20, cardY + 194, 2, "HIT", 226, 232, 240);
-        drawStatBar(r, cx + 76, cardY + 196, 168, 12, spec.tackleForce / 1.7f, spec.r, spec.g, spec.b);
+        drawText(r, cx + 14, cardY + 184, 2, "HIT", 226, 232, 240);
+        drawStatBar(r, cx + 68, cardY + 186, barW, 12, spec.tackleForce / 1.7f, spec.r, spec.g, spec.b);
 
-        drawText(r, cx + 20, cardY + 228, 2, "CAT", 226, 232, 240);
-        drawStatBar(r, cx + 76, cardY + 230, 168, 12, spec.catchRadius / 44.0f, spec.r, spec.g, spec.b);
+        drawText(r, cx + 14, cardY + 218, 2, "CAT", 226, 232, 240);
+        drawStatBar(r, cx + 68, cardY + 220, barW, 12, spec.catchRadius / 44.0f, spec.r, spec.g, spec.b);
 
         // Signature box
-        SDL_Rect sigBox{cx + 16, cardY + 276, cardW - 32, 118};
+        SDL_Rect sigBox{cx + 12, cardY + 266, cardW - 24, 124};
         SDL_SetRenderDrawColor(r, 15, 23, 42, 255);
         SDL_RenderFillRect(r, &sigBox);
-        drawText(r, cx + 26, cardY + 288, 2, "SIGNATURE (Y):", 250, 204, 21);
-        drawText(r, cx + 26, cardY + 314, 2, spec.signatureName, spec.r, spec.g, spec.b);
-        drawText(r, cx + 26, cardY + 344, 1, spec.signatureDesc, 203, 213, 225);
+        drawText(r, cx + 20, cardY + 278, (count <= 4) ? 2 : 1, "SIGNATURE (Y):", 250, 204, 21);
+        drawText(r, cx + 20, cardY + 306, (count <= 4) ? 2 : 1, spec.signatureName, spec.r, spec.g, spec.b);
+        drawText(r, cx + 20, cardY + 338, 1, spec.signatureDesc, 203, 213, 225);
     }
 
-    drawText(r, 230, 616, 2, "D-PAD / STICK: PICK    A / SPACE: DRAFT & PLAY", 226, 232, 240);
-    drawText(r, 245, 650, 2, "IN-GAME: X/B/A PASS   RB TURBO   Y SIGNATURE", 148, 163, 184);
+    const auto& stadium = blitz::getStadiumSpec(state.meta.selectedStadium);
+    const char* startRelicName = (state.meta.equippedStartingRelic >= 0)
+        ? blitz::getRelicSpec(static_cast<blitz::RelicId>(state.meta.equippedStartingRelic)).name
+        : "NONE";
+    char metaBuf[160];
+    std::snprintf(metaBuf, sizeof(metaBuf), "TOKENS: %d   STADIUM: %s   START RELIC: %s   TROPHIES: %d/3",
+                  state.meta.trophyTokens, stadium.name, startRelicName,
+                  blitz::countUnlockedAchievements(state.meta));
+    drawText(r, 80, 566, 2, metaBuf, 250, 204, 21);
+
+    drawText(r, 110, 610, 2, "D-PAD: PICK   A/SPACE: PLAY   X/J: LOCKER ROOM   Y/L: ACHIEVEMENTS", 226, 232, 240);
+    drawText(r, 245, 646, 2, "IN-GAME: X/B/A PASS   RB TURBO   Y SIGNATURE", 148, 163, 184);
+}
+
+void renderLockerRoomScreen(SDL_Renderer* r, const blitz::GameState& state) {
+    SDL_SetRenderDrawColor(r, 15, 23, 42, 255);
+    SDL_RenderClear(r);
+
+    drawText(r, 40, 26, 3, "LOCKER ROOM META-SHOP", 250, 204, 21);
+    char tokBuf[64];
+    std::snprintf(tokBuf, sizeof(tokBuf), "TROPHY TOKENS: %d", state.meta.trophyTokens);
+    drawText(r, 860, 32, 2, tokBuf, 74, 222, 128);
+
+    constexpr std::array<const char*, 4> kTabs{{
+        "1. CAPTAINS",
+        "2. STADIUMS",
+        "3. START RELICS",
+        "4. ACHIEVEMENTS"
+    }};
+    for (int i = 0; i < 4; ++i) {
+        const bool activeTab = (static_cast<int>(state.lockerCategory) == i);
+        const int tx = 40 + i * 304;
+        SDL_Rect tab{tx, 76, 288, 38};
+        SDL_SetRenderDrawColor(r, activeTab ? 30 : 20, activeTab ? 58 : 28, activeTab ? 138 : 45, 255);
+        SDL_RenderFillRect(r, &tab);
+        SDL_SetRenderDrawColor(r, activeTab ? 250 : 71, activeTab ? 204 : 85, activeTab ? 21 : 105, 255);
+        SDL_RenderDrawRect(r, &tab);
+        drawText(r, tx + 20, 88, 2, kTabs[static_cast<size_t>(i)],
+                 activeTab ? 250 : 203, activeTab ? 204 : 213, activeTab ? 21 : 225);
+    }
+
+    if (state.lockerCategory == blitz::LockerCategory::Captains) {
+        const int count = static_cast<int>(blitz::kArchetypes.size());
+        const int cardW = 192;
+        const int cardH = 410;
+        const int gap = 14;
+        const int startX = (1280 - (count * cardW + (count - 1) * gap)) / 2;
+        const int cardY = 144;
+
+        for (int i = 0; i < count; ++i) {
+            const auto& spec = blitz::kArchetypes[static_cast<size_t>(i)];
+            const bool selected = (state.lockerCursor == i);
+            const bool unlocked = blitz::isCaptainUnlocked(state.meta, spec.id);
+            const bool equipped = (state.selectedArchetype == spec.id);
+            const int cx = startX + i * (cardW + gap);
+
+            SDL_Rect card{cx, cardY, cardW, cardH};
+            SDL_SetRenderDrawColor(r, selected ? 30 : 20, selected ? 41 : 28, selected ? 59 : 45, 255);
+            SDL_RenderFillRect(r, &card);
+            SDL_SetRenderDrawColor(r, selected ? spec.r : 51, selected ? spec.g : 65, selected ? spec.b : 85, 255);
+            SDL_RenderDrawRect(r, &card);
+
+            SDL_Rect emblem{cx + 14, cardY + 18, 32, 32};
+            SDL_SetRenderDrawColor(r, spec.r, spec.g, spec.b, 255);
+            SDL_RenderFillRect(r, &emblem);
+            drawText(r, cx + 54, cardY + 26, 1, spec.roleTag, 148, 163, 184);
+            drawText(r, cx + 14, cardY + 64, 2, spec.name, spec.r, spec.g, spec.b);
+
+            drawText(r, cx + 14, cardY + 108, 1, "SPD", 226, 232, 240);
+            drawStatBar(r, cx + 52, cardY + 108, cardW - 68, 10, spec.turboSpeed / 560.0f, spec.r, spec.g, spec.b);
+            drawText(r, cx + 14, cardY + 132, 1, "PAS", 226, 232, 240);
+            drawStatBar(r, cx + 52, cardY + 132, cardW - 68, 10, spec.passSpeed / 950.0f, spec.r, spec.g, spec.b);
+            drawText(r, cx + 14, cardY + 156, 1, "HIT", 226, 232, 240);
+            drawStatBar(r, cx + 52, cardY + 156, cardW - 68, 10, spec.tackleForce / 1.7f, spec.r, spec.g, spec.b);
+
+            drawText(r, cx + 14, cardY + 196, 1, "SIG:", 250, 204, 21);
+            drawText(r, cx + 14, cardY + 216, 1, spec.signatureName, spec.r, spec.g, spec.b);
+            drawText(r, cx + 14, cardY + 240, 1, spec.signatureDesc, 203, 213, 225);
+
+            SDL_Rect badge{cx + 14, cardY + 340, cardW - 28, 46};
+            if (equipped) {
+                SDL_SetRenderDrawColor(r, 20, 83, 45, 255);
+                SDL_RenderFillRect(r, &badge);
+                drawText(r, cx + 38, cardY + 356, 2, "EQUIPPED", 74, 222, 128);
+            } else if (unlocked) {
+                SDL_SetRenderDrawColor(r, 30, 58, 138, 255);
+                SDL_RenderFillRect(r, &badge);
+                drawText(r, cx + 38, cardY + 356, 2, "UNLOCKED", 147, 197, 253);
+            } else {
+                const bool afford = state.meta.trophyTokens >= spec.unlockCost;
+                SDL_SetRenderDrawColor(r, afford ? 120 : 51, afford ? 53 : 65, afford ? 15 : 85, 255);
+                SDL_RenderFillRect(r, &badge);
+                char costBuf[32];
+                std::snprintf(costBuf, sizeof(costBuf), "BUY: %d TOK", spec.unlockCost);
+                drawText(r, cx + 24, cardY + 356, 2, costBuf, afford ? 250 : 148, afford ? 204 : 163, afford ? 21 : 184);
+            }
+        }
+    } else if (state.lockerCategory == blitz::LockerCategory::Stadiums) {
+        const int count = static_cast<int>(blitz::kStadiums.size());
+        const int cardW = 276;
+        const int cardH = 400;
+        const int gap = 24;
+        const int startX = (1280 - (count * cardW + (count - 1) * gap)) / 2;
+        const int cardY = 148;
+
+        for (int i = 0; i < count; ++i) {
+            const auto& stad = blitz::kStadiums[static_cast<size_t>(i)];
+            const bool selected = (state.lockerCursor == i);
+            const bool unlocked = blitz::isStadiumUnlocked(state.meta, stad.id);
+            const bool equipped = (state.meta.selectedStadium == stad.id);
+            const int cx = startX + i * (cardW + gap);
+
+            SDL_Rect card{cx, cardY, cardW, cardH};
+            SDL_SetRenderDrawColor(r, selected ? 30 : 20, selected ? 41 : 28, selected ? 59 : 45, 255);
+            SDL_RenderFillRect(r, &card);
+            SDL_SetRenderDrawColor(r, selected ? 250 : 51, selected ? 204 : 65, selected ? 21 : 85, 255);
+            SDL_RenderDrawRect(r, &card);
+
+            // Mini turf preview
+            SDL_Rect ezL{cx + 20, cardY + 24, 34, 96};
+            SDL_SetRenderDrawColor(r, stad.ezLeftR, stad.ezLeftG, stad.ezLeftB, 255);
+            SDL_RenderFillRect(r, &ezL);
+            SDL_Rect turf{cx + 54, cardY + 24, cardW - 108, 96};
+            SDL_SetRenderDrawColor(r, stad.turfR, stad.turfG, stad.turfB, 255);
+            SDL_RenderFillRect(r, &turf);
+            SDL_Rect ezR{cx + cardW - 54, cardY + 24, 34, 96};
+            SDL_SetRenderDrawColor(r, stad.ezRightR, stad.ezRightG, stad.ezRightB, 255);
+            SDL_RenderFillRect(r, &ezR);
+            SDL_SetRenderDrawColor(r, stad.lineR, stad.lineG, stad.lineB, 255);
+            SDL_RenderDrawLine(r, cx + cardW / 2, cardY + 24, cx + cardW / 2, cardY + 120);
+
+            drawText(r, cx + 20, cardY + 144, 2, stad.name, 248, 250, 252);
+            drawText(r, cx + 20, cardY + 188, 1, stad.perkDesc, 148, 163, 184);
+
+            SDL_Rect badge{cx + 20, cardY + 324, cardW - 40, 48};
+            if (equipped) {
+                SDL_SetRenderDrawColor(r, 20, 83, 45, 255);
+                SDL_RenderFillRect(r, &badge);
+                drawText(r, cx + 70, cardY + 340, 2, "EQUIPPED", 74, 222, 128);
+            } else if (unlocked) {
+                SDL_SetRenderDrawColor(r, 30, 58, 138, 255);
+                SDL_RenderFillRect(r, &badge);
+                drawText(r, cx + 48, cardY + 340, 2, "A: EQUIP", 147, 197, 253);
+            } else {
+                const bool afford = state.meta.trophyTokens >= stad.unlockCost;
+                SDL_SetRenderDrawColor(r, afford ? 120 : 51, afford ? 53 : 65, afford ? 15 : 85, 255);
+                SDL_RenderFillRect(r, &badge);
+                char costBuf[32];
+                std::snprintf(costBuf, sizeof(costBuf), "BUY: %d TOK", stad.unlockCost);
+                drawText(r, cx + 48, cardY + 340, 2, costBuf, afford ? 250 : 148, afford ? 204 : 163, afford ? 21 : 184);
+            }
+        }
+    } else if (state.lockerCategory == blitz::LockerCategory::StartingRelics) {
+        const int count = static_cast<int>(blitz::kRelics.size());
+        const int cardW = 192;
+        const int cardH = 400;
+        const int gap = 14;
+        const int startX = (1280 - (count * cardW + (count - 1) * gap)) / 2;
+        const int cardY = 148;
+
+        for (int i = 0; i < count; ++i) {
+            const auto& rel = blitz::kRelics[static_cast<size_t>(i)];
+            const bool selected = (state.lockerCursor == i);
+            const bool unlocked = blitz::isStartingRelicUnlocked(state.meta, rel.id);
+            const bool equipped = (state.meta.equippedStartingRelic == i);
+            const int cost = blitz::getStartingRelicCost(rel.id);
+            const int cx = startX + i * (cardW + gap);
+
+            SDL_Rect card{cx, cardY, cardW, cardH};
+            SDL_SetRenderDrawColor(r, selected ? 30 : 20, selected ? 41 : 28, selected ? 59 : 45, 255);
+            SDL_RenderFillRect(r, &card);
+            SDL_SetRenderDrawColor(r, selected ? rel.r : 51, selected ? rel.g : 65, selected ? rel.b : 85, 255);
+            SDL_RenderDrawRect(r, &card);
+
+            SDL_Rect emblem{cx + 14, cardY + 18, 32, 32};
+            SDL_SetRenderDrawColor(r, rel.r, rel.g, rel.b, 255);
+            SDL_RenderFillRect(r, &emblem);
+            drawText(r, cx + 54, cardY + 26, 1, rel.shortTag, 148, 163, 184);
+            drawText(r, cx + 14, cardY + 68, 1, rel.name, rel.r, rel.g, rel.b);
+            drawText(r, cx + 14, cardY + 120, 1, rel.descLine1, 226, 232, 240);
+            drawText(r, cx + 14, cardY + 146, 1, rel.descLine2, 203, 213, 225);
+
+            SDL_Rect badge{cx + 14, cardY + 330, cardW - 28, 46};
+            if (equipped) {
+                SDL_SetRenderDrawColor(r, 20, 83, 45, 255);
+                SDL_RenderFillRect(r, &badge);
+                drawText(r, cx + 38, cardY + 346, 2, "EQUIPPED", 74, 222, 128);
+            } else if (unlocked) {
+                SDL_SetRenderDrawColor(r, 30, 58, 138, 255);
+                SDL_RenderFillRect(r, &badge);
+                drawText(r, cx + 38, cardY + 346, 2, "A: EQUIP", 147, 197, 253);
+            } else {
+                const bool afford = state.meta.trophyTokens >= cost;
+                SDL_SetRenderDrawColor(r, afford ? 120 : 51, afford ? 53 : 65, afford ? 15 : 85, 255);
+                SDL_RenderFillRect(r, &badge);
+                char costBuf[32];
+                std::snprintf(costBuf, sizeof(costBuf), "BUY: %d TOK", cost);
+                drawText(r, cx + 24, cardY + 346, 2, costBuf, afford ? 250 : 148, afford ? 204 : 163, afford ? 21 : 184);
+            }
+        }
+    } else {
+        // Achievements
+        const int count = static_cast<int>(blitz::kAchievements.size());
+        const int cardW = 360;
+        const int cardH = 380;
+        const int gap = 36;
+        const int startX = (1280 - (count * cardW + (count - 1) * gap)) / 2;
+        const int cardY = 156;
+
+        for (int i = 0; i < count; ++i) {
+            const auto& ach = blitz::kAchievements[static_cast<size_t>(i)];
+            const bool selected = (state.lockerCursor == i);
+            const bool unlocked = blitz::hasAchievement(state.meta, ach.id);
+            const int cx = startX + i * (cardW + gap);
+
+            int progress = 0;
+            if (ach.id == blitz::AchievementId::Boomshakalaka) {
+                progress = std::min(state.meta.onFireStreaks, ach.targetCount);
+            } else if (ach.id == blitz::AchievementId::NoFlagsAllowed) {
+                progress = std::min(state.meta.lateHits, ach.targetCount);
+            } else {
+                progress = blitz::countDefeatedBosses(state.meta);
+            }
+
+            SDL_Rect card{cx, cardY, cardW, cardH};
+            SDL_SetRenderDrawColor(r, selected ? 30 : 20, selected ? 41 : 28, selected ? 59 : 45, 255);
+            SDL_RenderFillRect(r, &card);
+            SDL_SetRenderDrawColor(r, unlocked ? 74 : (selected ? 250 : 51),
+                                   unlocked ? 222 : (selected ? 204 : 65),
+                                   unlocked ? 128 : (selected ? 21 : 85), 255);
+            SDL_RenderDrawRect(r, &card);
+
+            drawText(r, cx + 22, cardY + 28, 2, "PERSISTENT TROPHY", 148, 163, 184);
+            drawText(r, cx + 22, cardY + 68, 2, ach.name, unlocked ? 74 : 250, unlocked ? 222 : 204, unlocked ? 128 : 21);
+            drawText(r, cx + 22, cardY + 122, 1, ach.desc, 226, 232, 240);
+
+            char progBuf[48];
+            std::snprintf(progBuf, sizeof(progBuf), "PROGRESS: %d / %d", progress, ach.targetCount);
+            drawText(r, cx + 22, cardY + 188, 2, progBuf, 203, 213, 225);
+            drawStatBar(r, cx + 22, cardY + 224, cardW - 44, 16,
+                        static_cast<float>(progress) / static_cast<float>(ach.targetCount),
+                        unlocked ? 74 : 56, unlocked ? 222 : 189, unlocked ? 128 : 248);
+
+            SDL_Rect badge{cx + 22, cardY + 296, cardW - 44, 54};
+            SDL_SetRenderDrawColor(r, unlocked ? 20 : 30, unlocked ? 83 : 41, unlocked ? 45 : 59, 255);
+            SDL_RenderFillRect(r, &badge);
+            drawText(r, cx + 108, cardY + 314, 2, unlocked ? "UNLOCKED!" : "LOCKED",
+                     unlocked ? 74 : 148, unlocked ? 222 : 163, unlocked ? 128 : 184);
+        }
+    }
+
+    drawText(r, 110, 616, 2, "UP/DOWN / Y: CATEGORY   LEFT/RIGHT: ITEM   A/SPACE: BUY/EQUIP", 226, 232, 240);
+    drawText(r, 340, 652, 2, "B / K / TAB: BACK TO CAPTAIN DRAFT", 148, 163, 184);
 }
 
 void drawBracketSlot(SDL_Renderer* r, int x, int y, int w, int h, int teamId,
@@ -464,6 +729,7 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
     SDL_RenderClear(r);
 
     const auto& spec = blitz::getArchetypeSpec(state.selectedArchetype);
+    const auto& stadium = blitz::getStadiumSpec(state.meta.selectedStadium);
 
     // Turf
     SDL_Rect field{
@@ -472,7 +738,7 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
         static_cast<int>(blitz::kFieldRightX - blitz::kFieldLeftX),
         static_cast<int>(blitz::kFieldBottomY - blitz::kFieldTopY)
     };
-    SDL_SetRenderDrawColor(r, 20, 83, 45, 255);
+    SDL_SetRenderDrawColor(r, stadium.turfR, stadium.turfG, stadium.turfB, 255);
     SDL_RenderFillRect(r, &field);
 
     // Left & Right Endzones
@@ -482,7 +748,7 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
         static_cast<int>(blitz::kGoalLeftX - blitz::kFieldLeftX),
         static_cast<int>(blitz::kFieldBottomY - blitz::kFieldTopY)
     };
-    SDL_SetRenderDrawColor(r, 30, 58, 138, 255);
+    SDL_SetRenderDrawColor(r, stadium.ezLeftR, stadium.ezLeftG, stadium.ezLeftB, 255);
     SDL_RenderFillRect(r, &leftEz);
 
     SDL_Rect rightEz{
@@ -491,11 +757,11 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
         static_cast<int>(blitz::kFieldRightX - blitz::kGoalRightX),
         static_cast<int>(blitz::kFieldBottomY - blitz::kFieldTopY)
     };
-    SDL_SetRenderDrawColor(r, 127, 29, 29, 255);
+    SDL_SetRenderDrawColor(r, stadium.ezRightR, stadium.ezRightG, stadium.ezRightB, 255);
     SDL_RenderFillRect(r, &rightEz);
 
     // Yard lines every 10 yards
-    SDL_SetRenderDrawColor(r, 134, 239, 172, 110);
+    SDL_SetRenderDrawColor(r, stadium.lineR, stadium.lineG, stadium.lineB, 110);
     for (int yd = 0; yd <= 100; yd += 10) {
         const int lx = static_cast<int>(blitz::yardToX(static_cast<float>(yd))) + shakeX;
         SDL_RenderDrawLine(r, lx, static_cast<int>(blitz::kFieldTopY) + shakeY,
@@ -612,6 +878,8 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
         char curseHud[64];
         std::snprintf(curseHud, sizeof(curseHud), "CURSE PACT ACTIVE (%d)", blitz::countOwnedCurses(state));
         drawText(r, 80, 52, 2, curseHud, 244, 63, 94);
+    } else if (state.onFireActive) {
+        drawText(r, 80, 52, 2, "HE IS ON FIRE! (+10 PCT SPD)", 249, 115, 22);
     }
 
     // Archetype + Turbo + Signature HUD
@@ -678,25 +946,38 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
         SDL_SetRenderDrawColor(r, 15, 23, 42, 235);
         SDL_RenderFillRect(r, &banner);
         drawText(r, 415, 340, 3, msg, mr, mg, mb);
+        if (state.lateHitFlashTimer > 0.0f) {
+            char hitBuf[48];
+            std::snprintf(hitBuf, sizeof(hitBuf), "LATE HIT! (%d/50)", state.meta.lateHits);
+            drawText(r, 470, 282, 2, hitBuf, 249, 115, 22);
+        } else {
+            drawText(r, 445, 396, 1, "MOVE / X / B: LATE HIT AFTER WHISTLE", 148, 163, 184);
+        }
     } else if (state.phase == blitz::GamePhase::MatchOver) {
-        SDL_Rect banner{240, 260, 800, 170};
+        SDL_Rect banner{240, 260, 800, 190};
         SDL_SetRenderDrawColor(r, 15, 23, 42, 240);
         SDL_RenderFillRect(r, &banner);
+        char tokRewardBuf[64];
+        std::snprintf(tokRewardBuf, sizeof(tokRewardBuf), "+%d TROPHY TOKENS (TOTAL: %d)",
+                      state.lastTokensAwarded, state.meta.trophyTokens);
         if (state.tournament.champion) {
             SDL_SetRenderDrawColor(r, 250, 204, 21, 255);
             SDL_RenderDrawRect(r, &banner);
-            drawText(r, 340, 292, 3, "TOURNAMENT CHAMPION!", 250, 204, 21);
-            drawText(r, 370, 356, 2, "PRESS A / SPACE FOR NEW RUN", 226, 232, 240);
+            drawText(r, 340, 286, 3, "TOURNAMENT CHAMPION!", 250, 204, 21);
+            drawText(r, 360, 336, 2, tokRewardBuf, 74, 222, 128);
+            drawText(r, 370, 386, 2, "PRESS A / SPACE FOR NEW RUN", 226, 232, 240);
         } else if (state.tournament.eliminated) {
             SDL_SetRenderDrawColor(r, 239, 68, 68, 255);
             SDL_RenderDrawRect(r, &banner);
-            drawText(r, 360, 292, 3, "KNOCKED OUT OF BRACKET!", 239, 68, 68);
-            drawText(r, 370, 356, 2, "PRESS A / SPACE TO RETRY", 226, 232, 240);
+            drawText(r, 360, 286, 3, "KNOCKED OUT OF BRACKET!", 239, 68, 68);
+            drawText(r, 360, 336, 2, tokRewardBuf, 74, 222, 128);
+            drawText(r, 370, 386, 2, "PRESS A / SPACE TO RETRY", 226, 232, 240);
         } else {
             SDL_SetRenderDrawColor(r, 74, 222, 128, 255);
             SDL_RenderDrawRect(r, &banner);
-            drawText(r, 340, 292, 3, "VICTORY! NEXT ROUND!", 74, 222, 128);
-            drawText(r, 370, 356, 2, "PRESS A / SPACE FOR BRACKET", 226, 232, 240);
+            drawText(r, 340, 286, 3, "VICTORY! NEXT ROUND!", 74, 222, 128);
+            drawText(r, 360, 336, 2, tokRewardBuf, 250, 204, 21);
+            drawText(r, 370, 386, 2, "PRESS A / SPACE FOR BRACKET", 226, 232, 240);
         }
     }
 }
@@ -725,9 +1006,18 @@ int main(int argc, char* argv[]) {
     }
 
     blitz::GameState state{};
+    std::string metaSavePath;
+    if (char* prefPath = SDL_GetPrefPath("drtootsie", "blitz-roguelite")) {
+        metaSavePath = std::string(prefPath) + "meta_save.ini";
+        SDL_free(prefPath);
+        blitz::loadMetaProfileFromFile(metaSavePath, state.meta);
+    }
+
     bool running = true;
     bool prevLeftAxis = false;
     bool prevRightAxis = false;
+    bool prevUpAxis = false;
+    bool prevDownAxis = false;
     uint64_t last = SDL_GetPerformanceCounter();
     const double freq = static_cast<double>(SDL_GetPerformanceFrequency());
 
@@ -756,6 +1046,8 @@ int main(int argc, char* argv[]) {
                     case SDLK_ESCAPE: running = false; break;
                     case SDLK_LEFT: case SDLK_a: input.navLeftPressed = true; break;
                     case SDLK_RIGHT: case SDLK_d: input.navRightPressed = true; break;
+                    case SDLK_UP: case SDLK_w: input.navUpPressed = true; break;
+                    case SDLK_DOWN: case SDLK_s: input.navDownPressed = true; break;
                     case SDLK_SPACE: case SDLK_RETURN: input.actionAPressed = true; break;
                     case SDLK_j: case SDLK_1: input.actionXPressed = true; break;
                     case SDLK_k: case SDLK_2: input.actionBPressed = true; break;
@@ -768,6 +1060,8 @@ int main(int argc, char* argv[]) {
                 switch (e.cbutton.button) {
                     case SDL_CONTROLLER_BUTTON_DPAD_LEFT: input.navLeftPressed = true; break;
                     case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: input.navRightPressed = true; break;
+                    case SDL_CONTROLLER_BUTTON_DPAD_UP: input.navUpPressed = true; break;
+                    case SDL_CONTROLLER_BUTTON_DPAD_DOWN: input.navDownPressed = true; break;
                     case SDL_CONTROLLER_BUTTON_A: input.actionAPressed = true; break;
                     case SDL_CONTROLLER_BUTTON_X: input.actionXPressed = true; break;
                     case SDL_CONTROLLER_BUTTON_B: input.actionBPressed = true; break;
@@ -800,19 +1094,31 @@ int main(int argc, char* argv[]) {
                 input.turboHeld = true;
             }
 
-            // Edge-detect left stick horizontal flicks for draft selection
+            // Edge-detect left stick flicks for menu/draft selection
             const bool leftNow = ax < -0.55f;
             const bool rightNow = ax > 0.55f;
+            const bool upNow = ay < -0.55f;
+            const bool downNow = ay > 0.55f;
             if (leftNow && !prevLeftAxis) input.navLeftPressed = true;
             if (rightNow && !prevRightAxis) input.navRightPressed = true;
+            if (upNow && !prevUpAxis) input.navUpPressed = true;
+            if (downNow && !prevDownAxis) input.navDownPressed = true;
             prevLeftAxis = leftNow;
             prevRightAxis = rightNow;
+            prevUpAxis = upNow;
+            prevDownAxis = downNow;
         }
 
         blitz::stepGame(state, input, dt);
+        if (state.metaDirty && !metaSavePath.empty()) {
+            blitz::saveMetaProfileToFile(state.meta, metaSavePath);
+            state.metaDirty = false;
+        }
 
         if (state.phase == blitz::GamePhase::Draft) {
             renderDraftScreen(renderer, state);
+        } else if (state.phase == blitz::GamePhase::LockerRoom) {
+            renderLockerRoomScreen(renderer, state);
         } else if (state.phase == blitz::GamePhase::Bracket) {
             renderBracketScreen(renderer, state);
         } else if (state.phase == blitz::GamePhase::RelicDraft) {

@@ -2,6 +2,7 @@
 
 #include <cassert>
 #include <cmath>
+#include <cstdio>
 #include <string>
 
 int main() {
@@ -381,6 +382,144 @@ int main() {
     blitz::grantCurse(bpState, blitz::CurseId::BloodPact);
     blitz::finishPlay(bpState, blitz::PlayOutcome::Touchdown, 100.0f);
     assert(bpState.scoreOffense == 10);
+
+    // 16. Wave 5: Locker Room Meta-Shop & Trophy Token Currency
+    blitz::GameState shopState{};
+    assert(shopState.meta.trophyTokens == 0);
+    assert(!blitz::isCaptainUnlocked(shopState.meta, blitz::ArchetypeId::BlitzViper));
+    assert(!blitz::isCaptainUnlocked(shopState.meta, blitz::ArchetypeId::IronLegend));
+    assert(blitz::isStadiumUnlocked(shopState.meta, blitz::StadiumId::NeonTurf));
+    assert(!blitz::isStadiumUnlocked(shopState.meta, blitz::StadiumId::VolcanoBowl));
+
+    // Attempting to buy without tokens fails safely
+    blitz::InputState openShop{};
+    openShop.actionXPressed = true;
+    blitz::stepGame(shopState, openShop, 1.0f / 60.0f);
+    assert(shopState.phase == blitz::GamePhase::LockerRoom);
+    assert(shopState.lockerCategory == blitz::LockerCategory::Captains);
+    shopState.lockerCursor = static_cast<int>(blitz::ArchetypeId::BlitzViper);
+    assert(!blitz::activateLockerSelection(shopState));
+    assert(!blitz::isCaptainUnlocked(shopState.meta, blitz::ArchetypeId::BlitzViper));
+
+    // Award tokens via wins (10/round, +25 Championship bonus -> 65 for full run)
+    blitz::GameState tokenRun{};
+    blitz::confirmDraftAndStart(tokenRun, 0);
+    for (int r = 0; r < blitz::kTotalRounds; ++r) {
+        blitz::advanceTournamentAfterWin(tokenRun);
+    }
+    assert(tokenRun.tournament.champion);
+    assert(tokenRun.meta.trophyTokens == 65);
+    assert(tokenRun.lastTokensAwarded == 35);
+
+    // Unlock BlitzViper (25 tok), MidnightDome (20 tok), and TeleportPass starting relic (35 -> need 80, give +15)
+    tokenRun.meta.trophyTokens += 15; // 80 tokens
+    tokenRun.phase = blitz::GamePhase::Draft;
+    blitz::stepGame(tokenRun, openShop, 1.0f / 60.0f);
+    assert(tokenRun.phase == blitz::GamePhase::LockerRoom);
+
+    // Buy & equip BlitzViper (cursor 4)
+    for (int i = 0; i < 4; ++i) blitz::stepGame(tokenRun, navRight, 1.0f / 60.0f);
+    assert(tokenRun.lockerCursor == 4);
+    blitz::stepGame(tokenRun, confirm, 1.0f / 60.0f);
+    assert(blitz::isCaptainUnlocked(tokenRun.meta, blitz::ArchetypeId::BlitzViper));
+    assert(tokenRun.selectedArchetype == blitz::ArchetypeId::BlitzViper);
+    assert(tokenRun.meta.trophyTokens == 55);
+
+    // Switch to Stadiums tab (navDown) and buy MidnightDome (20 tok)
+    blitz::InputState navDown{};
+    navDown.navDownPressed = true;
+    blitz::stepGame(tokenRun, navDown, 1.0f / 60.0f);
+    assert(tokenRun.lockerCategory == blitz::LockerCategory::Stadiums);
+    blitz::stepGame(tokenRun, navRight, 1.0f / 60.0f);
+    blitz::stepGame(tokenRun, confirm, 1.0f / 60.0f);
+    assert(blitz::isStadiumUnlocked(tokenRun.meta, blitz::StadiumId::MidnightDome));
+    assert(tokenRun.meta.selectedStadium == blitz::StadiumId::MidnightDome);
+    assert(tokenRun.meta.trophyTokens == 35);
+
+    // Switch to Starting Relics tab (navDown) and buy TeleportPass (index 3, cost 35)
+    blitz::stepGame(tokenRun, navDown, 1.0f / 60.0f);
+    assert(tokenRun.lockerCategory == blitz::LockerCategory::StartingRelics);
+    for (int i = 0; i < 3; ++i) blitz::stepGame(tokenRun, navRight, 1.0f / 60.0f);
+    blitz::stepGame(tokenRun, confirm, 1.0f / 60.0f);
+    assert(blitz::isStartingRelicUnlocked(tokenRun.meta, blitz::RelicId::TeleportPass));
+    assert(tokenRun.meta.equippedStartingRelic == static_cast<int>(blitz::RelicId::TeleportPass));
+    assert(tokenRun.meta.trophyTokens == 0);
+
+    // Back to Draft -> starting a new run preserves meta unlocks and grants equipped starting relic
+    blitz::InputState backBtn{};
+    backBtn.actionBPressed = true;
+    blitz::stepGame(tokenRun, backBtn, 1.0f / 60.0f);
+    assert(tokenRun.phase == blitz::GamePhase::Draft);
+    blitz::stepGame(tokenRun, confirm, 1.0f / 60.0f); // Draft -> Bracket
+    assert(tokenRun.phase == blitz::GamePhase::Bracket);
+    assert(blitz::hasRelic(tokenRun, blitz::RelicId::TeleportPass));
+    assert(tokenRun.selectedArchetype == blitz::ArchetypeId::BlitzViper);
+
+    // 17. Wave 5: Persistent Achievements
+    // 17a. Boomshakalaka (10 On-Fire streaks)
+    blitz::GameState achState{};
+    blitz::confirmDraftAndStart(achState, 0);
+    for (int s = 0; s < blitz::kBoomshakalakaTarget; ++s) {
+        blitz::finishPlay(achState, blitz::PlayOutcome::Touchdown, 100.0f);
+        assert(!achState.onFireActive);
+        blitz::finishPlay(achState, blitz::PlayOutcome::Touchdown, 100.0f);
+        assert(achState.onFireActive);
+        // Break streak so next 2-play combo starts a fresh On-Fire streak
+        blitz::finishPlay(achState, blitz::PlayOutcome::Incomplete, 20.0f);
+        assert(!achState.onFireActive);
+    }
+    assert(achState.meta.onFireStreaks == blitz::kBoomshakalakaTarget);
+    assert(blitz::hasAchievement(achState.meta, blitz::AchievementId::Boomshakalaka));
+
+    // 17b. No Flags Allowed (50 late hits during PlayOver)
+    blitz::startNewDrive(achState, 20.0f);
+    for (int h = 0; h < blitz::kNoFlagsAllowedTarget; ++h) {
+        achState.phase = blitz::GamePhase::PlayOver;
+        achState.playOverTimer = 1.45f;
+        achState.defense[0].stunTimer = 0.0f;
+        achState.defense[0].x = achState.offense[0].x + 25.0f;
+        achState.defense[0].y = achState.offense[0].y;
+        blitz::InputState lateHitInput{};
+        lateHitInput.actionXPressed = true;
+        blitz::stepGame(achState, lateHitInput, 1.0f / 60.0f);
+    }
+    assert(achState.meta.lateHits == blitz::kNoFlagsAllowedTarget);
+    assert(blitz::hasAchievement(achState.meta, blitz::AchievementId::NoFlagsAllowed));
+
+    // 17c. Triple-Sport Champion (defeat Gridiron Titans, Monstar Five, Iron Strikers)
+    for (int seed = 0; seed < 3; ++seed) {
+        blitz::confirmDraftAndStart(achState, seed);
+        for (int r = 0; r < blitz::kTotalRounds; ++r) {
+            blitz::advanceTournamentAfterWin(achState);
+        }
+        assert(achState.tournament.champion);
+    }
+    assert(blitz::countDefeatedBosses(achState.meta) == 3);
+    assert(blitz::hasAchievement(achState.meta, blitz::AchievementId::TripleSportChampion));
+    assert(blitz::countUnlockedAchievements(achState.meta) == 3);
+
+    // 17d. Save & Load round-trip persistence
+    const std::string tempSavePath = "test_meta_save_tmp.ini";
+    assert(blitz::saveMetaProfileToFile(tokenRun.meta, tempSavePath));
+    blitz::MetaProfile loadedMeta{};
+    assert(blitz::loadMetaProfileFromFile(tempSavePath, loadedMeta));
+    std::remove(tempSavePath.c_str());
+    assert(loadedMeta.trophyTokens == tokenRun.meta.trophyTokens);
+    assert(loadedMeta.totalTokensEarned == tokenRun.meta.totalTokensEarned);
+    assert(blitz::isCaptainUnlocked(loadedMeta, blitz::ArchetypeId::BlitzViper));
+    assert(blitz::isStadiumUnlocked(loadedMeta, blitz::StadiumId::MidnightDome));
+    assert(loadedMeta.selectedStadium == blitz::StadiumId::MidnightDome);
+    assert(loadedMeta.equippedStartingRelic == static_cast<int>(blitz::RelicId::TeleportPass));
+
+    const std::string tempAchPath = "test_ach_save_tmp.ini";
+    assert(blitz::saveMetaProfileToFile(achState.meta, tempAchPath));
+    blitz::MetaProfile loadedAch{};
+    assert(blitz::loadMetaProfileFromFile(tempAchPath, loadedAch));
+    std::remove(tempAchPath.c_str());
+    assert(loadedAch.onFireStreaks == blitz::kBoomshakalakaTarget);
+    assert(loadedAch.lateHits == blitz::kNoFlagsAllowedTarget);
+    assert(loadedAch.defeatedBossMask == blitz::kTripleSportBossMask);
+    assert(blitz::countUnlockedAchievements(loadedAch) == 3);
 
     return 0;
 }
