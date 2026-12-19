@@ -176,6 +176,8 @@ enum class GamePhase : uint8_t {
     Draft = 0,
     Bracket,
     RelicDraft,
+    CursePact,
+    Halftime,
     PreSnap,
     LivePlay,
     PlayOver,
@@ -315,6 +317,90 @@ inline const DuoRelicSpec& getDuoRelicSpec(DuoRelicId id) {
     return kDuoRelics[idx];
 }
 
+inline constexpr float kHalftimeChaosDuration = 30.0f;
+
+enum class HalftimeChaosId : uint8_t {
+    None = 0,
+    GoldenBall = 1,
+    LowGravity = 2,
+    BumperTurf = 3,
+    Count = 4
+};
+
+struct HalftimeChaosSpec {
+    HalftimeChaosId id;
+    const char* name;
+    const char* tag;
+    const char* desc;
+    uint8_t r;
+    uint8_t g;
+    uint8_t b;
+};
+
+inline constexpr std::array<HalftimeChaosSpec, 4> kHalftimeChaosSpecs{{
+    {HalftimeChaosId::None, "NONE", "", "", 148, 163, 184},
+    {HalftimeChaosId::GoldenBall, "GOLDEN BALL 2X PTS", "2X TD POINTS", "TOUCHDOWNS SCORE DOUBLE FOR 30S", 250, 204, 21},
+    {HalftimeChaosId::LowGravity, "LOW GRAVITY", "FLOATY + SPEED", "LONG PASS HANGTIME + 20 PCT SPEED", 56, 189, 248},
+    {HalftimeChaosId::BumperTurf, "BUMPER TURF", "PINBALL CHAOS", "SIDELINE BOUNCE + DEF KNOCKBACK", 74, 222, 128}
+}};
+
+inline const HalftimeChaosSpec& getHalftimeChaosSpec(HalftimeChaosId id) {
+    const auto idx = static_cast<size_t>(id);
+    if (idx >= kHalftimeChaosSpecs.size()) {
+        return kHalftimeChaosSpecs[0];
+    }
+    return kHalftimeChaosSpecs[idx];
+}
+
+enum class CurseId : uint8_t {
+    GlassCannon = 0,
+    SuddenDeath = 1,
+    BloodPact = 2,
+    Count = 3
+};
+
+struct CurseSpec {
+    CurseId id;
+    const char* name;
+    const char* rewardLine;
+    const char* riskLine;
+    uint8_t r;
+    uint8_t g;
+    uint8_t b;
+};
+
+inline constexpr std::array<CurseSpec, 3> kCurseSpecs{{
+    {
+        CurseId::GlassCannon,
+        "2X SCORE / NO TURBO REGEN",
+        "REWARD: 2X TOUCHDOWN POINTS",
+        "CURSE: TURBO NEVER REGENERATES",
+        244, 63, 94
+    },
+    {
+        CurseId::SuddenDeath,
+        "SUDDEN DEATH OVERTIME",
+        "REWARD: +25 PCT SPEED + 1-SCORE WIN",
+        "CURSE: ANY DEF SCORE ENDS MATCH",
+        245, 158, 11
+    },
+    {
+        CurseId::BloodPact,
+        "BLITZ FRENZY PACT",
+        "REWARD: +30 PCT PASS + 3 TD PTS",
+        "CURSE: DEFENSE +35 PCT FASTER",
+        168, 85, 247
+    }
+}};
+
+inline const CurseSpec& getCurseSpec(CurseId id) {
+    const auto idx = static_cast<size_t>(id);
+    if (idx >= kCurseSpecs.size()) {
+        return kCurseSpecs[0];
+    }
+    return kCurseSpecs[idx];
+}
+
 enum class PlayOutcome : uint8_t {
     None = 0,
     Touchdown,
@@ -409,6 +495,17 @@ struct GameState {
     int lastUnlockedDuo = -1;
     bool explosiveTackleUsedThisPlay = false;
     float warpInfernoTimer = 0.0f;
+
+    // Wave 4: Halftime Chaos Modifiers & Curse / Risk-Reward Pacts
+    bool halftimeTriggered = false;
+    HalftimeChaosId activeHalftimeChaos = HalftimeChaosId::None;
+    float halftimeChaosTimer = 0.0f;
+
+    std::array<bool, static_cast<size_t>(CurseId::Count)> ownedCurses{};
+    std::array<CurseId, 2> curseChoices{};
+    int curseChoiceCount = 0;
+    int selectedCurseChoice = 0;
+    bool cursePactOfferedThisRound = false;
 };
 
 inline bool hasRelic(const GameState& state, RelicId id) {
@@ -517,6 +614,81 @@ inline void grantRelic(GameState& state, RelicId id) {
             state.lastUnlockedDuo = static_cast<int>(duo.id);
         }
     }
+}
+
+inline bool hasCurse(const GameState& state, CurseId id) {
+    const auto idx = static_cast<size_t>(id);
+    return idx < state.ownedCurses.size() && state.ownedCurses[idx];
+}
+
+inline int countOwnedCurses(const GameState& state) {
+    int c = 0;
+    for (bool owned : state.ownedCurses) {
+        if (owned) ++c;
+    }
+    return c;
+}
+
+inline void generateCurseChoices(GameState& state) {
+    std::array<CurseId, static_cast<size_t>(CurseId::Count)> pool{};
+    int poolCount = 0;
+    for (size_t i = 0; i < static_cast<size_t>(CurseId::Count); ++i) {
+        const auto id = static_cast<CurseId>(i);
+        if (!hasCurse(state, id)) {
+            pool[static_cast<size_t>(poolCount++)] = id;
+        }
+    }
+
+    state.curseChoiceCount = 0;
+    state.selectedCurseChoice = 0;
+    if (poolCount == 0) return;
+
+    const int offset = ((state.tournament.runSeed + state.tournament.currentRound * 2) % poolCount + poolCount) % poolCount;
+    const int pickCount = std::min(2, poolCount);
+    for (int i = 0; i < pickCount; ++i) {
+        const int idx = (offset + i) % poolCount;
+        state.curseChoices[static_cast<size_t>(state.curseChoiceCount++)] = pool[static_cast<size_t>(idx)];
+    }
+}
+
+inline void cycleCurseChoice(GameState& state, int delta) {
+    if (state.curseChoiceCount <= 0) return;
+    int idx = (state.selectedCurseChoice + delta) % state.curseChoiceCount;
+    if (idx < 0) idx += state.curseChoiceCount;
+    state.selectedCurseChoice = idx;
+}
+
+inline void grantCurse(GameState& state, CurseId id) {
+    const auto idx = static_cast<size_t>(id);
+    if (idx >= state.ownedCurses.size()) return;
+    state.ownedCurses[idx] = true;
+}
+
+inline int getMatchTargetScore(const GameState& state) {
+    return hasCurse(state, CurseId::SuddenDeath) ? 1 : kMatchTargetScore;
+}
+
+inline bool isHalftimeChaosActive(const GameState& state, HalftimeChaosId id) {
+    return state.activeHalftimeChaos == id && state.halftimeChaosTimer > 0.0f;
+}
+
+inline void activateHalftimeChaos(GameState& state, HalftimeChaosId id, float duration = kHalftimeChaosDuration) {
+    state.halftimeTriggered = true;
+    state.activeHalftimeChaos = id;
+    state.halftimeChaosTimer = (id == HalftimeChaosId::None) ? 0.0f : duration;
+}
+
+inline HalftimeChaosId rollHalftimeChaos(const GameState& state) {
+    const int raw = state.tournament.runSeed + state.tournament.currentRound * 3 +
+                    state.scoreOffense + state.scoreDefense;
+    const int idx = ((raw % 3) + 3) % 3;
+    return static_cast<HalftimeChaosId>(idx + 1);
+}
+
+inline void triggerHalftimeChaos(GameState& state) {
+    activateHalftimeChaos(state, rollHalftimeChaos(state), kHalftimeChaosDuration);
+    state.screenShakeTimer = 0.25f;
+    state.phase = GamePhase::Halftime;
 }
 
 inline float yardToX(float yards) {
@@ -641,6 +813,9 @@ inline void startCurrentRoundMatch(GameState& state) {
     state.signatureCooldown = 0.0f;
     state.signatureActiveTimer = 0.0f;
     state.lastOutcome = PlayOutcome::None;
+    state.halftimeTriggered = false;
+    state.activeHalftimeChaos = HalftimeChaosId::None;
+    state.halftimeChaosTimer = 0.0f;
     startNewDrive(state, 20.0f);
 }
 
@@ -650,6 +825,7 @@ inline void advanceTournamentAfterWin(GameState& state) {
 
     t.wins += 1;
     t.scoutingBossPreview = false;
+    state.cursePactOfferedThisRound = false;
 
     if (t.currentRound == 0) {
         t.round2Slots[0] = -1;
@@ -715,6 +891,13 @@ inline void confirmDraftAndStart(GameState& state, int seed = 0) {
     state.lastUnlockedDuo = -1;
     state.explosiveTackleUsedThisPlay = false;
     state.warpInfernoTimer = 0.0f;
+    state.halftimeTriggered = false;
+    state.activeHalftimeChaos = HalftimeChaosId::None;
+    state.halftimeChaosTimer = 0.0f;
+    state.ownedCurses.fill(false);
+    state.curseChoiceCount = 0;
+    state.selectedCurseChoice = 0;
+    state.cursePactOfferedThisRound = false;
     state.phase = GamePhase::Bracket;
 }
 
@@ -794,6 +977,12 @@ inline bool throwPassToReceiver(GameState& state, int receiverIndex) {
     if (state.selectedArchetype == ArchetypeId::Sharpshooter && state.signatureActiveTimer > 0.0f) {
         passSpeed *= 1.35f;
     }
+    if (hasCurse(state, CurseId::BloodPact)) {
+        passSpeed *= 1.30f;
+    }
+    if (isHalftimeChaosActive(state, HalftimeChaosId::LowGravity)) {
+        passSpeed *= 0.82f;
+    }
 
     // Lead the receiver based on flight time and route velocity
     const float wrVx = (std::abs(wr.vx) > 1.0f || std::abs(wr.vy) > 1.0f) ? wr.vx : 275.0f;
@@ -811,7 +1000,10 @@ inline bool throwPassToReceiver(GameState& state, int receiverIndex) {
     state.ball.targetReceiver = receiverIndex;
     state.ball.inFlight = true;
     state.ball.flightTimer = 0.0f;
-    state.ball.maxFlightTime = std::clamp(dist / passSpeed + 0.35f, 0.5f, 2.0f);
+    const float maxFlight = isHalftimeChaosActive(state, HalftimeChaosId::LowGravity)
+        ? std::clamp(dist / passSpeed + 0.85f, 0.8f, 3.0f)
+        : std::clamp(dist / passSpeed + 0.35f, 0.5f, 2.0f);
+    state.ball.maxFlightTime = maxFlight;
     state.ball.x = qb.x;
     state.ball.y = qb.y;
     state.ball.vx = (dx / dist) * passSpeed;
@@ -832,6 +1024,15 @@ inline void finishPlay(GameState& state, PlayOutcome outcome, float spotYards) {
         }
         if (hasDuoRelic(state, DuoRelicId::PinballFortress)) {
             pts += 1;
+        }
+        if (hasCurse(state, CurseId::BloodPact)) {
+            pts += 3;
+        }
+        if (hasCurse(state, CurseId::GlassCannon)) {
+            pts *= 2;
+        }
+        if (isHalftimeChaosActive(state, HalftimeChaosId::GoldenBall)) {
+            pts *= 2;
         }
         state.scoreOffense += pts;
         state.screenShakeTimer = 0.35f;
@@ -888,9 +1089,45 @@ inline void stepGame(GameState& state, const InputState& input, float dt) {
         if (input.actionYPressed || input.navLeftPressed || input.navRightPressed) {
             state.tournament.scoutingBossPreview = !state.tournament.scoutingBossPreview;
         }
+        if (input.actionXPressed && !state.cursePactOfferedThisRound) {
+            generateCurseChoices(state);
+            if (state.curseChoiceCount > 0) {
+                state.phase = GamePhase::CursePact;
+                return;
+            }
+        }
         if (input.actionAPressed) {
             state.tournament.scoutingBossPreview = false;
             startCurrentRoundMatch(state);
+        }
+        return;
+    }
+
+    if (state.phase == GamePhase::CursePact) {
+        if (input.navLeftPressed) cycleCurseChoice(state, -1);
+        if (input.navRightPressed) cycleCurseChoice(state, +1);
+        if (input.actionAPressed) {
+            if (state.curseChoiceCount > 0) {
+                const int pickIdx = std::clamp(state.selectedCurseChoice, 0, state.curseChoiceCount - 1);
+                grantCurse(state, state.curseChoices[static_cast<size_t>(pickIdx)]);
+            }
+            state.cursePactOfferedThisRound = true;
+            state.phase = GamePhase::Bracket;
+        } else if (input.actionBPressed) {
+            state.cursePactOfferedThisRound = true;
+            state.phase = GamePhase::Bracket;
+        }
+        return;
+    }
+
+    if (state.phase == GamePhase::Halftime) {
+        if (input.actionAPressed) {
+            if (state.lastOutcome == PlayOutcome::Touchdown ||
+                state.lastOutcome == PlayOutcome::TurnoverOnDowns) {
+                startNewDrive(state, 20.0f);
+            } else {
+                setupPreSnapFormation(state);
+            }
         }
         return;
     }
@@ -906,12 +1143,17 @@ inline void stepGame(GameState& state, const InputState& input, float dt) {
     if (state.phase == GamePhase::PlayOver) {
         state.playOverTimer -= dt;
         if (state.playOverTimer <= 0.0f || input.actionAPressed) {
-            if (state.scoreOffense >= kMatchTargetScore) {
+            const int targetScore = getMatchTargetScore(state);
+            if (state.scoreOffense >= targetScore) {
                 advanceTournamentAfterWin(state);
                 state.phase = GamePhase::MatchOver;
-            } else if (state.scoreDefense >= kMatchTargetScore) {
+            } else if (state.scoreDefense >= targetScore) {
                 recordTournamentLoss(state);
                 state.phase = GamePhase::MatchOver;
+            } else if (!state.halftimeTriggered &&
+                       (state.scoreOffense >= targetScore / 2 ||
+                        state.scoreDefense >= targetScore / 2)) {
+                triggerHalftimeChaos(state);
             } else if (state.lastOutcome == PlayOutcome::Touchdown ||
                        state.lastOutcome == PlayOutcome::TurnoverOnDowns) {
                 startNewDrive(state, 20.0f);
@@ -954,6 +1196,12 @@ inline void stepGame(GameState& state, const InputState& input, float dt) {
 
     // LivePlay
     state.playElapsed += dt;
+    if (state.halftimeChaosTimer > 0.0f) {
+        state.halftimeChaosTimer = std::max(0.0f, state.halftimeChaosTimer - dt);
+        if (state.halftimeChaosTimer <= 0.0f) {
+            state.activeHalftimeChaos = HalftimeChaosId::None;
+        }
+    }
     const auto& spec = getArchetypeSpec(state.selectedArchetype);
 
     const float sigCoolRate = hasDuoRelic(state, DuoRelicId::PinballFortress) ? 1.30f : 1.0f;
@@ -994,12 +1242,13 @@ inline void stepGame(GameState& state, const InputState& input, float dt) {
     }
 
     const bool onFire = hasRelic(state, RelicId::PermanentOnFire);
-    const bool usingTurbo = input.turboHeld && (onFire || state.turboMeter > 1.0f) && mlen > 0.1f;
-    if (onFire) {
+    const bool noTurboRegen = hasCurse(state, CurseId::GlassCannon);
+    const bool usingTurbo = input.turboHeld && ((onFire && !noTurboRegen) || state.turboMeter > 1.0f) && mlen > 0.1f;
+    if (onFire && !noTurboRegen) {
         state.turboMeter = 100.0f;
     } else if (usingTurbo) {
         state.turboMeter = std::max(0.0f, state.turboMeter - 36.0f * dt);
-    } else {
+    } else if (!noTurboRegen) {
         state.turboMeter = std::min(100.0f, state.turboMeter + 22.0f * dt);
     }
 
@@ -1012,6 +1261,12 @@ inline void stepGame(GameState& state, const InputState& input, float dt) {
     }
     if (hasDuoRelic(state, DuoRelicId::ShockwaveBlitz)) {
         moveSpeed *= 1.12f;
+    }
+    if (hasCurse(state, CurseId::SuddenDeath)) {
+        moveSpeed *= 1.25f;
+    }
+    if (isHalftimeChaosActive(state, HalftimeChaosId::LowGravity)) {
+        moveSpeed *= 1.20f;
     }
     if (state.signatureActiveTimer > 0.0f) {
         if (state.selectedArchetype == ArchetypeId::Speedster) {
@@ -1027,18 +1282,23 @@ inline void stepGame(GameState& state, const InputState& input, float dt) {
     ctrl.x = clampFieldX(ctrl.x + ctrl.vx * dt);
     ctrl.y = clampFieldY(ctrl.y + ctrl.vy * dt);
 
-    // Bumper Walls: carrier sideline bounce boost
-    if (hasRelic(state, RelicId::BumperWalls)) {
+    // Bumper Walls / Bumper Turf: carrier sideline bounce boost
+    const bool bumperActive = hasRelic(state, RelicId::BumperWalls) ||
+                              isHalftimeChaosActive(state, HalftimeChaosId::BumperTurf);
+    if (bumperActive) {
+        const float boostX = (hasRelic(state, RelicId::BumperWalls) &&
+                              isHalftimeChaosActive(state, HalftimeChaosId::BumperTurf))
+            ? 38.0f : 28.0f;
         if (ctrl.y <= kFieldTopY + 19.0f) {
             ctrl.y = kFieldTopY + 38.0f;
-            ctrl.x = clampFieldX(ctrl.x + 28.0f);
+            ctrl.x = clampFieldX(ctrl.x + boostX);
             state.screenShakeTimer = 0.08f;
             if (hasDuoRelic(state, DuoRelicId::PinballFortress)) {
                 state.signatureCooldown = std::max(0.0f, state.signatureCooldown - 0.75f);
             }
         } else if (ctrl.y >= kFieldBottomY - 19.0f) {
             ctrl.y = kFieldBottomY - 38.0f;
-            ctrl.x = clampFieldX(ctrl.x + 28.0f);
+            ctrl.x = clampFieldX(ctrl.x + boostX);
             state.screenShakeTimer = 0.08f;
             if (hasDuoRelic(state, DuoRelicId::PinballFortress)) {
                 state.signatureCooldown = std::max(0.0f, state.signatureCooldown - 0.75f);
@@ -1050,6 +1310,9 @@ inline void stepGame(GameState& state, const InputState& input, float dt) {
     float wrSpeed = 275.0f;
     if (state.selectedArchetype == ArchetypeId::Playmaker && state.signatureActiveTimer > 0.0f) {
         wrSpeed *= 1.25f;
+    }
+    if (isHalftimeChaosActive(state, HalftimeChaosId::LowGravity)) {
+        wrSpeed *= 1.15f;
     }
     for (int i = 1; i < static_cast<int>(state.offense.size()); ++i) {
         if (i == state.controlledOffenseIndex) continue;
@@ -1090,8 +1353,8 @@ inline void stepGame(GameState& state, const InputState& input, float dt) {
         state.ball.x += state.ball.vx * dt;
         state.ball.y += state.ball.vy * dt;
 
-        // Bumper Walls: passes bounce off top/bottom sidelines instead of going out of bounds
-        if (hasRelic(state, RelicId::BumperWalls)) {
+        // Bumper Walls / Bumper Turf: passes bounce off top/bottom sidelines instead of going out of bounds
+        if (bumperActive) {
             if (state.ball.y <= kFieldTopY + 8.0f && state.ball.vy < 0.0f) {
                 state.ball.y = kFieldTopY + 8.0f;
                 state.ball.vy = -state.ball.vy;
@@ -1112,6 +1375,9 @@ inline void stepGame(GameState& state, const InputState& input, float dt) {
         }
         if (hasDuoRelic(state, DuoRelicId::ShockwaveBlitz)) {
             catchRadius *= 1.20f;
+        }
+        if (isHalftimeChaosActive(state, HalftimeChaosId::LowGravity)) {
+            catchRadius *= 1.15f;
         }
 
         // Check catch by receivers
@@ -1152,7 +1418,8 @@ inline void stepGame(GameState& state, const InputState& input, float dt) {
 
     // Defense AI pursuit & coverage (driven by opponent TeamSpec)
     const auto& opp = getTeamSpec(getCurrentOpponentId(state));
-    const float defBaseSpeed = opp.defenseSpeed;
+    const float defBaseSpeed = opp.defenseSpeed * (hasCurse(state, CurseId::BloodPact) ? 1.35f : 1.0f);
+    const bool bumperTurf = isHalftimeChaosActive(state, HalftimeChaosId::BumperTurf);
     for (int i = 0; i < static_cast<int>(state.defense.size()); ++i) {
         auto& def = state.defense[i];
         if (def.stunTimer > 0.0f) {
@@ -1178,6 +1445,16 @@ inline void stepGame(GameState& state, const InputState& input, float dt) {
             def.vy = (dy / dist) * speed;
             def.x = clampFieldX(def.x + def.vx * dt);
             def.y = clampFieldY(def.y + def.vy * dt);
+        }
+
+        if (bumperTurf) {
+            if (def.y <= kFieldTopY + 19.0f) {
+                def.y = kFieldTopY + 40.0f;
+                def.stunTimer = std::max(def.stunTimer, 0.6f);
+            } else if (def.y >= kFieldBottomY - 19.0f) {
+                def.y = kFieldBottomY - 40.0f;
+                def.stunTimer = std::max(def.stunTimer, 0.6f);
+            }
         }
 
         // Check tackle on ball carrier
