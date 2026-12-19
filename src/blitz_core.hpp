@@ -21,6 +21,8 @@ inline constexpr float kPixelsPerYard = (kGoalRightX - kGoalLeftX) / 100.0f;
 
 inline constexpr float kFirstDownYards = 30.0f;
 inline constexpr int kMaxDowns = 4;
+inline constexpr int kTotalRounds = 4;
+inline constexpr int kMatchTargetScore = 14;
 
 enum class ArchetypeId : uint8_t {
     Speedster = 0,
@@ -124,11 +126,59 @@ inline const ArchetypeSpec& getArchetypeSpec(ArchetypeId id) {
     return kArchetypes[idx];
 }
 
+enum class TeamTendency : uint8_t {
+    BlitzHeavy = 0,
+    LockdownZone,
+    BallHawk,
+    BossJuggernaut
+};
+
+struct TeamSpec {
+    int id;
+    const char* name;
+    const char* tendencyLabel;
+    const char* scoutingTip;
+    TeamTendency tendency;
+    bool isBoss;
+    float defenseSpeed;
+    float tackleRadius;
+    float coverageOffset;
+    float rushMultiplier;
+    uint8_t r;
+    uint8_t g;
+    uint8_t b;
+};
+
+inline constexpr int kRegularTeamCount = 6;
+inline constexpr int kFirstBossTeam = 6;
+inline constexpr int kBossTeamCount = 3;
+
+inline constexpr std::array<TeamSpec, 9> kTeams{{
+    {0, "METRO VIPERS", "BLITZ HEAVY", "FAST PASS RUSH - QUICK SLANTS", TeamTendency::BlitzHeavy, false, 236.0f, 25.0f, 30.0f, 1.15f, 168, 85, 247},
+    {1, "BAYOU GATORS", "BALL HAWK", "HEAVY TACKLES - USE TURBO", TeamTendency::BallHawk, false, 244.0f, 28.0f, 26.0f, 1.02f, 34, 197, 94},
+    {2, "NEON SHARKS", "LOCKDOWN ZONE", "TIGHT WR COVERAGE - SCRAMBLE", TeamTendency::LockdownZone, false, 250.0f, 25.5f, 18.0f, 0.98f, 6, 182, 212},
+    {3, "CANYON BULLS", "BLITZ HEAVY", "AGGRESSIVE LB - PASS TO WR2", TeamTendency::BlitzHeavy, false, 258.0f, 27.0f, 24.0f, 1.22f, 249, 115, 22},
+    {4, "FROST WOLVES", "LOCKDOWN ZONE", "FAST CBS - BULLET PASSES", TeamTendency::LockdownZone, false, 266.0f, 26.5f, 16.0f, 1.06f, 147, 197, 253},
+    {5, "STEEL HAWKS", "BALL HAWK", "ELITE PURSUIT - JUKE INSIDE", TeamTendency::BallHawk, false, 272.0f, 28.5f, 20.0f, 1.12f, 148, 163, 184},
+    {6, "GRIDIRON TITANS", "BOSS JUGGERNAUT", "BOSS: CRUSHING RUSH + PURSUIT", TeamTendency::BossJuggernaut, true, 286.0f, 30.0f, 15.0f, 1.24f, 239, 68, 68},
+    {7, "MONSTAR FIVE", "BOSS JUGGERNAUT", "BOSS: HYPER SPEED + LOCKDOWN", TeamTendency::BossJuggernaut, true, 294.0f, 29.0f, 12.0f, 1.18f, 245, 158, 11},
+    {8, "IRON STRIKERS", "BOSS JUGGERNAUT", "BOSS: IRON WALL + HEAVY HITS", TeamTendency::BossJuggernaut, true, 288.0f, 31.0f, 14.0f, 1.26f, 244, 63, 94}
+}};
+
+inline const TeamSpec& getTeamSpec(int teamId) {
+    if (teamId < 0 || teamId >= static_cast<int>(kTeams.size())) {
+        return kTeams[0];
+    }
+    return kTeams[static_cast<size_t>(teamId)];
+}
+
 enum class GamePhase : uint8_t {
     Draft = 0,
+    Bracket,
     PreSnap,
     LivePlay,
-    PlayOver
+    PlayOver,
+    MatchOver
 };
 
 enum class PlayOutcome : uint8_t {
@@ -177,10 +227,26 @@ struct BallState {
     float maxFlightTime = 1.8f;
 };
 
+struct TournamentState {
+    int currentRound = 0; // 0..3 (R16, QF, SF, Boss Final)
+    int runSeed = 0;
+    int bossTeamId = kFirstBossTeam;
+    std::array<int, 16> round1Slots{};
+    std::array<int, 8> round2Slots{};
+    std::array<int, 4> round3Slots{};
+    std::array<int, 2> round4Slots{};
+    int wins = 0;
+    int losses = 0;
+    bool eliminated = false;
+    bool champion = false;
+    bool scoutingBossPreview = false;
+};
+
 struct GameState {
     GamePhase phase = GamePhase::Draft;
     ArchetypeId selectedArchetype = ArchetypeId::Speedster;
     PlayOutcome lastOutcome = PlayOutcome::None;
+    TournamentState tournament{};
 
     int scoreOffense = 0;
     int scoreDefense = 0;
@@ -263,13 +329,132 @@ inline void cycleArchetype(GameState& state, int delta) {
     state.selectedArchetype = static_cast<ArchetypeId>(idx);
 }
 
-inline void confirmDraftAndStart(GameState& state) {
+inline void initTournament(GameState& state, int seed = 0) {
+    auto& t = state.tournament;
+    t.currentRound = 0;
+    t.runSeed = seed;
+    t.wins = 0;
+    t.losses = 0;
+    t.eliminated = false;
+    t.champion = false;
+    t.scoutingBossPreview = false;
+
+    const int bossOffset = ((seed % kBossTeamCount) + kBossTeamCount) % kBossTeamCount;
+    t.bossTeamId = kFirstBossTeam + bossOffset;
+
+    t.round1Slots[0] = -1; // Player team
+    for (int i = 1; i < 15; ++i) {
+        t.round1Slots[static_cast<size_t>(i)] = (seed + i - 1) % kRegularTeamCount;
+    }
+    t.round1Slots[15] = t.bossTeamId; // Boss seeded in opposite bracket half
+
+    t.round2Slots.fill(-2);
+    t.round3Slots.fill(-2);
+    t.round4Slots.fill(-2);
+}
+
+inline int getCurrentOpponentId(const GameState& state) {
+    const auto& t = state.tournament;
+    switch (t.currentRound) {
+        case 0: return t.round1Slots[1];
+        case 1: return t.round2Slots[1];
+        case 2: return t.round3Slots[1];
+        case 3: return t.round4Slots[1];
+        default: return t.bossTeamId;
+    }
+}
+
+inline int getScoutedTeamId(const GameState& state) {
+    if (state.tournament.scoutingBossPreview) {
+        return state.tournament.bossTeamId;
+    }
+    return getCurrentOpponentId(state);
+}
+
+inline const char* getRoundLabel(int roundIndex) {
+    switch (roundIndex) {
+        case 0: return "ROUND 1 - ROUND OF 16";
+        case 1: return "ROUND 2 - QUARTERFINAL";
+        case 2: return "ROUND 3 - SEMIFINAL";
+        case 3: return "ROUND 4 - BOSS FINAL";
+        default: return "TOURNAMENT";
+    }
+}
+
+inline void startCurrentRoundMatch(GameState& state) {
     state.scoreOffense = 0;
     state.scoreDefense = 0;
     state.signatureCooldown = 0.0f;
     state.signatureActiveTimer = 0.0f;
     state.lastOutcome = PlayOutcome::None;
     startNewDrive(state, 20.0f);
+}
+
+inline void advanceTournamentAfterWin(GameState& state) {
+    auto& t = state.tournament;
+    if (t.eliminated || t.champion) return;
+
+    t.wins += 1;
+    t.scoutingBossPreview = false;
+
+    if (t.currentRound == 0) {
+        t.round2Slots[0] = -1;
+        for (int m = 1; m < 8; ++m) {
+            const int a = t.round1Slots[static_cast<size_t>(m * 2)];
+            const int b = t.round1Slots[static_cast<size_t>(m * 2 + 1)];
+            if (a == t.bossTeamId || b == t.bossTeamId) {
+                t.round2Slots[static_cast<size_t>(m)] = t.bossTeamId;
+            } else {
+                t.round2Slots[static_cast<size_t>(m)] = ((m + t.runSeed) % 2 == 0) ? a : b;
+            }
+        }
+        t.currentRound = 1;
+        state.phase = GamePhase::Bracket;
+        return;
+    }
+
+    if (t.currentRound == 1) {
+        t.round3Slots[0] = -1;
+        for (int m = 1; m < 4; ++m) {
+            const int a = t.round2Slots[static_cast<size_t>(m * 2)];
+            const int b = t.round2Slots[static_cast<size_t>(m * 2 + 1)];
+            if (a == t.bossTeamId || b == t.bossTeamId) {
+                t.round3Slots[static_cast<size_t>(m)] = t.bossTeamId;
+            } else {
+                t.round3Slots[static_cast<size_t>(m)] = ((m + t.runSeed) % 2 == 0) ? a : b;
+            }
+        }
+        t.currentRound = 2;
+        state.phase = GamePhase::Bracket;
+        return;
+    }
+
+    if (t.currentRound == 2) {
+        t.round4Slots[0] = -1;
+        const int a = t.round3Slots[2];
+        const int b = t.round3Slots[3];
+        t.round4Slots[1] = (a == t.bossTeamId || b == t.bossTeamId) ? t.bossTeamId : b;
+        t.currentRound = 3;
+        state.phase = GamePhase::Bracket;
+        return;
+    }
+
+    t.champion = true;
+}
+
+inline void recordTournamentLoss(GameState& state) {
+    state.tournament.losses += 1;
+    state.tournament.eliminated = true;
+}
+
+inline void confirmDraftAndStart(GameState& state, int seed = 0) {
+    initTournament(state, seed);
+    state.scoreOffense = 0;
+    state.scoreDefense = 0;
+    state.signatureCooldown = 0.0f;
+    state.signatureActiveTimer = 0.0f;
+    state.lastOutcome = PlayOutcome::None;
+    state.phase = GamePhase::Bracket;
 }
 
 inline bool activateSignature(GameState& state) {
@@ -398,7 +583,18 @@ inline void stepGame(GameState& state, const InputState& input, float dt) {
         if (input.navLeftPressed) cycleArchetype(state, -1);
         if (input.navRightPressed) cycleArchetype(state, +1);
         if (input.actionAPressed) {
-            confirmDraftAndStart(state);
+            confirmDraftAndStart(state, state.tournament.runSeed);
+        }
+        return;
+    }
+
+    if (state.phase == GamePhase::Bracket) {
+        if (input.actionYPressed || input.navLeftPressed || input.navRightPressed) {
+            state.tournament.scoutingBossPreview = !state.tournament.scoutingBossPreview;
+        }
+        if (input.actionAPressed) {
+            state.tournament.scoutingBossPreview = false;
+            startCurrentRoundMatch(state);
         }
         return;
     }
@@ -414,11 +610,29 @@ inline void stepGame(GameState& state, const InputState& input, float dt) {
     if (state.phase == GamePhase::PlayOver) {
         state.playOverTimer -= dt;
         if (state.playOverTimer <= 0.0f || input.actionAPressed) {
-            if (state.lastOutcome == PlayOutcome::Touchdown ||
-                state.lastOutcome == PlayOutcome::TurnoverOnDowns) {
+            if (state.scoreOffense >= kMatchTargetScore) {
+                advanceTournamentAfterWin(state);
+                state.phase = GamePhase::MatchOver;
+            } else if (state.scoreDefense >= kMatchTargetScore) {
+                recordTournamentLoss(state);
+                state.phase = GamePhase::MatchOver;
+            } else if (state.lastOutcome == PlayOutcome::Touchdown ||
+                       state.lastOutcome == PlayOutcome::TurnoverOnDowns) {
                 startNewDrive(state, 20.0f);
             } else {
                 setupPreSnapFormation(state);
+            }
+        }
+        return;
+    }
+
+    if (state.phase == GamePhase::MatchOver) {
+        if (input.actionAPressed) {
+            if (state.tournament.eliminated || state.tournament.champion) {
+                state.tournament.runSeed += 1;
+                state.phase = GamePhase::Draft;
+            } else {
+                state.phase = GamePhase::Bracket;
             }
         }
         return;
@@ -549,8 +763,9 @@ inline void stepGame(GameState& state, const InputState& input, float dt) {
         }
     }
 
-    // Defense AI pursuit & coverage
-    const float defBaseSpeed = 245.0f;
+    // Defense AI pursuit & coverage (driven by opponent TeamSpec)
+    const auto& opp = getTeamSpec(getCurrentOpponentId(state));
+    const float defBaseSpeed = opp.defenseSpeed;
     for (int i = 0; i < static_cast<int>(state.defense.size()); ++i) {
         auto& def = state.defense[i];
         if (def.stunTimer > 0.0f) {
@@ -563,16 +778,17 @@ inline void stepGame(GameState& state, const InputState& input, float dt) {
         // If ball is still with QB and i > 0, cover assigned WR until QB crosses LOS
         if (!state.ball.inFlight && state.ball.carrierIndex == 0 && i > 0 &&
             state.offense[0].x < yardToX(state.lineOfScrimmageYards)) {
-            tx = state.offense[i].x + 28.0f;
+            tx = state.offense[i].x + opp.coverageOffset;
             ty = state.offense[i].y;
         }
 
+        const float speed = (i == 0) ? (defBaseSpeed * opp.rushMultiplier) : defBaseSpeed;
         const float dx = tx - def.x;
         const float dy = ty - def.y;
         const float dist = std::hypot(dx, dy);
         if (dist > 1.0f) {
-            def.vx = (dx / dist) * defBaseSpeed;
-            def.vy = (dy / dist) * defBaseSpeed;
+            def.vx = (dx / dist) * speed;
+            def.vy = (dy / dist) * speed;
             def.x = clampFieldX(def.x + def.vx * dt);
             def.y = clampFieldY(def.y + def.vy * dt);
         }
@@ -583,7 +799,7 @@ inline void stepGame(GameState& state, const InputState& input, float dt) {
             const float tackleDist = std::hypot(def.x - carrier.x, def.y - carrier.y);
             const bool evadeActive = (state.selectedArchetype == ArchetypeId::Speedster &&
                                       state.signatureActiveTimer > 0.0f);
-            if (!evadeActive && tackleDist <= 26.0f) {
+            if (!evadeActive && tackleDist <= opp.tackleRadius) {
                 state.screenShakeTimer = 0.22f;
                 finishPlay(state, PlayOutcome::Tackled, xToYard(carrier.x));
                 return;

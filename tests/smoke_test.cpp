@@ -41,6 +41,13 @@ int main() {
     blitz::InputState confirm{};
     confirm.actionAPressed = true;
     blitz::stepGame(state, confirm, 1.0f / 60.0f);
+    assert(state.phase == blitz::GamePhase::Bracket);
+    assert(state.tournament.currentRound == 0);
+    assert(state.tournament.round1Slots[0] == -1);
+    assert(state.tournament.round1Slots[15] == state.tournament.bossTeamId);
+
+    // Start Round 1 match from Bracket -> PreSnap
+    blitz::stepGame(state, confirm, 1.0f / 60.0f);
     assert(state.phase == blitz::GamePhase::PreSnap);
     assert(state.down == 1);
     assert(std::abs(state.lineOfScrimmageYards - 20.0f) < 1e-4f);
@@ -64,6 +71,8 @@ int main() {
     // 5. Passing & catching switches control to receiver
     blitz::selectArchetype(state, blitz::ArchetypeId::Sharpshooter);
     blitz::confirmDraftAndStart(state);
+    assert(state.phase == blitz::GamePhase::Bracket);
+    blitz::stepGame(state, confirm, 1.0f / 60.0f); // Bracket -> PreSnap
     blitz::stepGame(state, confirm, 1.0f / 60.0f); // snap
 
     const float wr1BeforeX = state.offense[1].x;
@@ -100,6 +109,76 @@ int main() {
     blitz::finishPlay(state, blitz::PlayOutcome::Tackled, 55.0f);
     assert(state.lastOutcome == blitz::PlayOutcome::TurnoverOnDowns);
     assert(state.scoreDefense == 3);
+
+    // 8. Boss teams & Rival Scouting verification
+    assert(std::string(blitz::getTeamSpec(6).name) == "GRIDIRON TITANS");
+    assert(std::string(blitz::getTeamSpec(7).name) == "MONSTAR FIVE");
+    assert(std::string(blitz::getTeamSpec(8).name) == "IRON STRIKERS");
+    assert(blitz::getTeamSpec(6).isBoss);
+    assert(blitz::getTeamSpec(7).isBoss);
+    assert(blitz::getTeamSpec(8).isBoss);
+    assert(!blitz::getTeamSpec(0).isBoss);
+    assert(blitz::getTeamSpec(6).defenseSpeed > blitz::getTeamSpec(0).defenseSpeed);
+
+    // 9. 4-round knockout tournament bracket + scouting toggle + Boss Final + Championship
+    blitz::GameState tourney{};
+    blitz::confirmDraftAndStart(tourney, 1); // Seed 1 -> Monstar Five (7)
+    assert(tourney.phase == blitz::GamePhase::Bracket);
+    assert(tourney.tournament.bossTeamId == 7);
+    assert(!tourney.tournament.scoutingBossPreview);
+    assert(blitz::getScoutedTeamId(tourney) == blitz::getCurrentOpponentId(tourney));
+
+    // Toggle boss scouting preview with Y
+    blitz::InputState scoutToggle{};
+    scoutToggle.actionYPressed = true;
+    blitz::stepGame(tourney, scoutToggle, 1.0f / 60.0f);
+    assert(tourney.tournament.scoutingBossPreview);
+    assert(blitz::getScoutedTeamId(tourney) == 7);
+
+    // Play & win Rounds 1, 2, 3, and 4 (Boss Final)
+    for (int r = 0; r < blitz::kTotalRounds; ++r) {
+        assert(tourney.phase == blitz::GamePhase::Bracket);
+        assert(tourney.tournament.currentRound == r);
+        if (r == 3) {
+            assert(blitz::getCurrentOpponentId(tourney) == 7);
+            assert(blitz::getTeamSpec(blitz::getCurrentOpponentId(tourney)).isBoss);
+        }
+
+        // Bracket -> PreSnap
+        blitz::stepGame(tourney, confirm, 1.0f / 60.0f);
+        assert(tourney.phase == blitz::GamePhase::PreSnap);
+        assert(tourney.scoreOffense == 0 && tourney.scoreDefense == 0);
+
+        // Score two TDs to reach kMatchTargetScore (14)
+        tourney.scoreOffense = 7;
+        blitz::finishPlay(tourney, blitz::PlayOutcome::Touchdown, 100.0f);
+        assert(tourney.scoreOffense == 14);
+        assert(tourney.phase == blitz::GamePhase::PlayOver);
+
+        // PlayOver -> MatchOver
+        blitz::stepGame(tourney, confirm, 1.0f / 60.0f);
+        assert(tourney.phase == blitz::GamePhase::MatchOver);
+        assert(tourney.tournament.wins == r + 1);
+
+        // MatchOver -> next Bracket (or Draft if Champion)
+        blitz::stepGame(tourney, confirm, 1.0f / 60.0f);
+    }
+    assert(tourney.tournament.champion);
+    assert(tourney.phase == blitz::GamePhase::Draft);
+    assert(tourney.tournament.runSeed == 2);
+
+    // 10. Knockout elimination on defense reaching kMatchTargetScore
+    blitz::confirmDraftAndStart(tourney, 2); // Seed 2 -> Iron Strikers (8)
+    assert(tourney.tournament.bossTeamId == 8);
+    blitz::stepGame(tourney, confirm, 1.0f / 60.0f); // Bracket -> PreSnap
+    tourney.scoreDefense = blitz::kMatchTargetScore;
+    blitz::finishPlay(tourney, blitz::PlayOutcome::Tackled, 25.0f);
+    blitz::stepGame(tourney, confirm, 1.0f / 60.0f); // PlayOver -> MatchOver
+    assert(tourney.phase == blitz::GamePhase::MatchOver);
+    assert(tourney.tournament.eliminated);
+    assert(tourney.tournament.losses == 1);
+    blitz::stepGame(tourney, confirm, 1.0f / 60.0f); // MatchOver -> Draft
+    assert(tourney.phase == blitz::GamePhase::Draft);
 
     return 0;
 }
