@@ -206,7 +206,7 @@ void renderDraftScreen(SDL_Renderer* r, const blitz::GameState& state) {
     drawText(r, 80, 566, 2, metaBuf, 250, 204, 21);
 
     drawText(r, 110, 610, 2, "D-PAD: PICK   A/SPACE: PLAY   X/J: LOCKER ROOM   Y/L: ACHIEVEMENTS", 226, 232, 240);
-    drawText(r, 245, 646, 2, "IN-GAME: X/B/A PASS   RB TURBO   Y SIGNATURE", 148, 163, 184);
+    drawText(r, 145, 646, 2, "5V5: X/B/LB/A PASS   RB TURBO   Y SIG   RUN: B WALL-JUKE/SPIN  X STIFF  LB HURDLE", 148, 163, 184);
 }
 
 void renderLockerRoomScreen(SDL_Renderer* r, const blitz::GameState& state) {
@@ -804,7 +804,22 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
     SDL_SetRenderDrawColor(r, 226, 232, 240, 255);
     SDL_RenderDrawRect(r, &field);
 
-    // Defense players (colored by current rival/boss TeamSpec)
+    // Wall-Run neon sideline trail when hugging wall with turbo
+    if (state.wallRunActive && state.ball.carrierIndex >= 0) {
+        const auto& carrier = state.offense[state.ball.carrierIndex];
+        const int trailY = (carrier.y < (blitz::kFieldTopY + blitz::kFieldBottomY) * 0.5f)
+            ? static_cast<int>(blitz::kFieldTopY) + shakeY + 2
+            : static_cast<int>(blitz::kFieldBottomY) + shakeY - 6;
+        SDL_Rect wallTrail{
+            static_cast<int>(carrier.x - 42.0f) + shakeX,
+            trailY,
+            84, 5
+        };
+        SDL_SetRenderDrawColor(r, 56, 189, 248, 255);
+        SDL_RenderFillRect(r, &wallTrail);
+    }
+
+    // Defense players (5v5, colored by current rival/boss TeamSpec)
     const auto& opp = blitz::getTeamSpec(blitz::getCurrentOpponentId(state));
     for (const auto& def : state.defense) {
         const int s = static_cast<int>(def.radius * 2.0f);
@@ -821,38 +836,66 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
         SDL_RenderFillRect(r, &pr);
     }
 
-    // Offense players
+    // Offense players (5v5)
+    const float losXf = blitz::yardToX(state.lineOfScrimmageYards);
+    const bool showPassPrompts = (state.phase == blitz::GamePhase::LivePlay &&
+                                  !state.ball.inFlight && state.ball.carrierIndex == 0 &&
+                                  state.offense[0].x < losXf);
     for (size_t i = 0; i < state.offense.size(); ++i) {
         const auto& off = state.offense[i];
         const int s = static_cast<int>(off.radius * 2.0f);
+        const int zOffset = static_cast<int>(off.z);
+        if (zOffset > 2) {
+            SDL_Rect shadow{
+                static_cast<int>(off.x - off.radius * 0.8f) + shakeX,
+                static_cast<int>(off.y + off.radius * 0.4f) + shakeY,
+                static_cast<int>(off.radius * 1.6f), 8
+            };
+            SDL_SetRenderDrawColor(r, 15, 23, 42, 180);
+            SDL_RenderFillRect(r, &shadow);
+        }
+        const bool isDiving = (static_cast<int>(i) == state.controlledOffenseIndex && state.diveTimer > 0.0f);
         SDL_Rect pr{
-            static_cast<int>(off.x - off.radius) + shakeX,
-            static_cast<int>(off.y - off.radius) + shakeY,
-            s, s
+            static_cast<int>(off.x - off.radius) + shakeX - (isDiving ? 4 : 0),
+            static_cast<int>(off.y - off.radius) + shakeY - zOffset + (isDiving ? 4 : 0),
+            s + (isDiving ? 10 : 0), s - (isDiving ? 8 : 0)
         };
         if (static_cast<int>(i) == state.controlledOffenseIndex) {
             SDL_SetRenderDrawColor(r, spec.r, spec.g, spec.b, 255);
             SDL_RenderFillRect(r, &pr);
-            SDL_SetRenderDrawColor(r, 250, 204, 21, 255);
-            SDL_Rect ring{pr.x - 3, pr.y - 3, pr.w + 6, pr.h + 6};
-            SDL_RenderDrawRect(r, &ring);
+            if (state.spinTimer > 0.0f || state.wallJukeTimer > 0.0f) {
+                SDL_SetRenderDrawColor(r, 56, 189, 248, 255);
+                SDL_Rect spinRing{pr.x - 6, pr.y - 6, pr.w + 12, pr.h + 12};
+                SDL_RenderDrawRect(r, &spinRing);
+            } else {
+                SDL_SetRenderDrawColor(r, 250, 204, 21, 255);
+                SDL_Rect ring{pr.x - 3, pr.y - 3, pr.w + 6, pr.h + 6};
+                SDL_RenderDrawRect(r, &ring);
+            }
+            if (state.stiffArmTimer > 0.0f) {
+                SDL_Rect arm{pr.x + pr.w, pr.y + pr.h / 2 - 4, 18, 8};
+                SDL_SetRenderDrawColor(r, 250, 204, 21, 255);
+                SDL_RenderFillRect(r, &arm);
+            }
         } else {
             SDL_SetRenderDrawColor(r, 59, 130, 246, 255);
             SDL_RenderFillRect(r, &pr);
         }
 
-        // Pass button prompts above WRs when QB has ball
-        if (state.phase == blitz::GamePhase::LivePlay && !state.ball.inFlight &&
-            state.ball.carrierIndex == 0 && i > 0) {
-            const char* tag = (i == 1) ? "X" : "B";
-            drawText(r, pr.x + 10, pr.y - 18, 2, tag, 250, 204, 21);
+        // Pass button prompts above receivers when QB is behind LOS
+        if (showPassPrompts && i > 0) {
+            const char* tag = (i == 1) ? "X" : ((i == 2) ? "B" : ((i == 3) ? "LB" : "A"));
+            drawText(r, pr.x + 6, pr.y - 18, 2, tag, 250, 204, 21);
         }
     }
 
     // Ball
+    const int ballZ = (!state.ball.inFlight && state.ball.carrierIndex >= 0)
+        ? static_cast<int>(state.offense[static_cast<size_t>(state.ball.carrierIndex)].z)
+        : 0;
     SDL_Rect ballRect{
         static_cast<int>(state.ball.x - 7.0f) + shakeX,
-        static_cast<int>(state.ball.y - 5.0f) + shakeY,
+        static_cast<int>(state.ball.y - 5.0f) + shakeY - ballZ,
         14, 10
     };
     SDL_SetRenderDrawColor(r, 245, 158, 11, 255);
@@ -882,21 +925,26 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
         drawText(r, 80, 52, 2, "HE IS ON FIRE! (+10 PCT SPD)", 249, 115, 22);
     }
 
-    // Archetype + Turbo + Signature HUD
-    drawText(r, 80, 668, 2, spec.name, spec.r, spec.g, spec.b);
-    drawText(r, 300, 668, 2, "TURBO", 226, 232, 240);
-    drawStatBar(r, 375, 668, 180, 14, state.turboMeter / 100.0f, 249, 115, 22);
+    if (state.calloutTimer > 0.0f && !state.calloutBanner.empty() &&
+        state.phase == blitz::GamePhase::LivePlay) {
+        drawText(r, 510, 52, 2, state.calloutBanner.c_str(), 56, 189, 248);
+    }
 
-    drawText(r, 600, 668, 2, "SIG (Y)", 250, 204, 21);
+    // Archetype + Turbo + Signature HUD
+    drawText(r, 60, 668, 2, spec.name, spec.r, spec.g, spec.b);
+    drawText(r, 260, 668, 2, "TURBO", 226, 232, 240);
+    drawStatBar(r, 335, 668, 160, 14, state.turboMeter / 100.0f, 249, 115, 22);
+
+    drawText(r, 520, 668, 2, "SIG (Y)", 250, 204, 21);
     const float sigReadyRatio = (spec.signatureCooldown > 0.0f)
         ? 1.0f - (state.signatureCooldown / spec.signatureCooldown)
         : 1.0f;
-    drawStatBar(r, 705, 668, 180, 14, sigReadyRatio,
+    drawStatBar(r, 615, 668, 130, 14, sigReadyRatio,
                 state.signatureActiveTimer > 0.0f ? 250 : spec.r,
                 state.signatureActiveTimer > 0.0f ? 204 : spec.g,
                 state.signatureActiveTimer > 0.0f ? 21 : spec.b);
 
-    drawText(r, 930, 668, 2, "TAB/BACK: DRAFT", 148, 163, 184);
+    drawText(r, 765, 668, 2, "X:STIFF B:SPIN/WALL LB:HURDLE A:DIVE", 148, 163, 184);
 
     // Center Banners
     if (state.phase == blitz::GamePhase::Halftime) {
@@ -939,6 +987,10 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
                 msg = "TURNOVER ON DOWNS!";
                 mr = 239; mg = 68; mb = 68;
                 break;
+            case blitz::PlayOutcome::FumbleTurnover:
+                msg = "FUMBLE! TURNOVER!";
+                mr = 249; mg = 115; mb = 22;
+                break;
             default:
                 break;
         }
@@ -947,11 +999,12 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
         SDL_RenderFillRect(r, &banner);
         drawText(r, 415, 340, 3, msg, mr, mg, mb);
         if (state.lateHitFlashTimer > 0.0f) {
-            char hitBuf[48];
-            std::snprintf(hitBuf, sizeof(hitBuf), "LATE HIT! (%d/50)", state.meta.lateHits);
-            drawText(r, 470, 282, 2, hitBuf, 249, 115, 22);
+            char hitBuf[64];
+            std::snprintf(hitBuf, sizeof(hitBuf), "LATE HIT X%d! NO FLAGS! (%d/50)",
+                          state.lateHitsThisPlay, state.meta.lateHits);
+            drawText(r, 410, 282, 2, hitBuf, 249, 115, 22);
         } else {
-            drawText(r, 445, 396, 1, "MOVE / X / B: LATE HIT AFTER WHISTLE", 148, 163, 184);
+            drawText(r, 385, 396, 1, "MOVE / X / B / Y / LB: UNLIMITED LATE HITS AFTER WHISTLE", 148, 163, 184);
         }
     } else if (state.phase == blitz::GamePhase::MatchOver) {
         SDL_Rect banner{240, 260, 800, 190};
@@ -1052,6 +1105,7 @@ int main(int argc, char* argv[]) {
                     case SDLK_j: case SDLK_1: input.actionXPressed = true; break;
                     case SDLK_k: case SDLK_2: input.actionBPressed = true; break;
                     case SDLK_l: case SDLK_e: input.actionYPressed = true; break;
+                    case SDLK_q: case SDLK_f: input.actionLBPressed = true; break;
                     case SDLK_TAB: input.backToDraftPressed = true; break;
                     default: break;
                 }
@@ -1066,6 +1120,7 @@ int main(int argc, char* argv[]) {
                     case SDL_CONTROLLER_BUTTON_X: input.actionXPressed = true; break;
                     case SDL_CONTROLLER_BUTTON_B: input.actionBPressed = true; break;
                     case SDL_CONTROLLER_BUTTON_Y: input.actionYPressed = true; break;
+                    case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: input.actionLBPressed = true; break;
                     case SDL_CONTROLLER_BUTTON_BACK: input.backToDraftPressed = true; break;
                     default: break;
                 }

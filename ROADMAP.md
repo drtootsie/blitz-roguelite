@@ -13,8 +13,8 @@ Inspired by *Tape to Tape*, *NFL Blitz*, and *NFL Street*. *(Basketball moved to
 - [x] **Persistent Achievements (`SDL_GetPrefPath`):** *Boomshakalaka (10 On-Fire streaks)*, *No Flags Allowed (50 late hits)*, *Triple-Sport Champion*.
 
 ## 2. Football Mode (NFL Blitz / NFL Street)
-- [ ] **5v5 No-Penalty Blitz Rules:** 30-yard first downs, unlimited late hits after the whistle, and instant turnover fumbles.
-- [ ] **Turbo Meter & Wall-Juke / Spin Moves:** Street-style wall-runs, hurdles, stiff-arms, and diving catches.
+- [x] **5v5 No-Penalty Blitz Rules:** 30-yard first downs, unlimited late hits after the whistle, and instant turnover fumbles.
+- [x] **Turbo Meter & Wall-Juke / Spin Moves:** Street-style wall-runs, hurdles, stiff-arms, and diving catches.
 - [ ] **Arcade Playbook & Audibles:** 4-button quick playbook (*Da Bomb*, *Hail Mary*, *QB Sweep*, *Blitz Package*).
 - [ ] **Gamebreaker Meter (NFL Street):** Fill meter via big hits/jukes to trigger an unstoppable slow-mo scoring drive.
 
