@@ -185,6 +185,141 @@ void renderDraftScreen(SDL_Renderer* r, const blitz::GameState& state) {
     drawText(r, 245, 650, 2, "IN-GAME: X/B/A PASS   RB TURBO   Y SIGNATURE", 148, 163, 184);
 }
 
+void drawBracketSlot(SDL_Renderer* r, int x, int y, int w, int h, int teamId,
+                     const blitz::ArchetypeSpec& captain, bool isActiveMatchup) {
+    SDL_Rect box{x, y, w, h};
+    SDL_SetRenderDrawColor(r, 20, 28, 45, 255);
+    SDL_RenderFillRect(r, &box);
+
+    if (isActiveMatchup) {
+        SDL_SetRenderDrawColor(r, 250, 204, 21, 255);
+    } else if (teamId == -1) {
+        SDL_SetRenderDrawColor(r, captain.r, captain.g, captain.b, 255);
+    } else {
+        SDL_SetRenderDrawColor(r, 51, 65, 85, 255);
+    }
+    SDL_RenderDrawRect(r, &box);
+
+    if (teamId == -1) {
+        drawText(r, x + 6, y + (h - 7) / 2, 1, captain.name, captain.r, captain.g, captain.b);
+    } else if (teamId == -2) {
+        drawText(r, x + 6, y + (h - 7) / 2, 1, "TBD", 100, 116, 139);
+    } else {
+        const auto& team = blitz::getTeamSpec(teamId);
+        drawText(r, x + 6, y + (h - 7) / 2, 1, team.name,
+                 team.isBoss ? 250 : team.r, team.isBoss ? 204 : team.g, team.isBoss ? 21 : team.b);
+    }
+}
+
+void renderBracketScreen(SDL_Renderer* r, const blitz::GameState& state) {
+    SDL_SetRenderDrawColor(r, 15, 23, 42, 255);
+    SDL_RenderClear(r);
+
+    const auto& captain = blitz::getArchetypeSpec(state.selectedArchetype);
+    const auto& t = state.tournament;
+
+    drawText(r, 40, 28, 3, "TOURNAMENT BRACKET", 250, 204, 21);
+    drawText(r, 40, 62, 2, blitz::getRoundLabel(t.currentRound), 56, 189, 248);
+
+    char recBuf[64];
+    std::snprintf(recBuf, sizeof(recBuf), "CAPTAIN: %s   RECORD %d-%d", captain.name, t.wins, t.losses);
+    drawText(r, 40, 92, 2, recBuf, 203, 213, 225);
+
+    // 4-Round Knockout Tree (Left Panel: x=40..740, y=132..612)
+    drawText(r, 40, 118, 1, "R16", 148, 163, 184);
+    drawText(r, 220, 118, 1, "QUARTERFINALS", 148, 163, 184);
+    drawText(r, 400, 118, 1, "SEMIFINALS", 148, 163, 184);
+    drawText(r, 580, 118, 1, "BOSS FINAL", 250, 204, 21);
+
+    const int slotW = 152;
+    const int slotH = 22;
+
+    // Round 1 (16 slots)
+    for (int i = 0; i < 16; ++i) {
+        const int y = 136 + i * 29;
+        const bool active = (t.currentRound == 0 && (i == 0 || i == 1));
+        drawBracketSlot(r, 40, y, slotW, slotH, t.round1Slots[static_cast<size_t>(i)], captain, active);
+    }
+
+    // Round 2 (8 slots)
+    for (int i = 0; i < 8; ++i) {
+        const int y = 150 + i * 58;
+        const bool active = (t.currentRound == 1 && (i == 0 || i == 1));
+        drawBracketSlot(r, 220, y, slotW, slotH, t.round2Slots[static_cast<size_t>(i)], captain, active);
+        SDL_SetRenderDrawColor(r, 71, 85, 105, 255);
+        SDL_RenderDrawLine(r, 40 + slotW, 136 + (i * 2) * 29 + 11, 220, y + 11);
+        SDL_RenderDrawLine(r, 40 + slotW, 136 + (i * 2 + 1) * 29 + 11, 220, y + 11);
+    }
+
+    // Round 3 (4 slots)
+    for (int i = 0; i < 4; ++i) {
+        const int y = 179 + i * 116;
+        const bool active = (t.currentRound == 2 && (i == 0 || i == 1));
+        drawBracketSlot(r, 400, y, slotW, slotH, t.round3Slots[static_cast<size_t>(i)], captain, active);
+        SDL_SetRenderDrawColor(r, 71, 85, 105, 255);
+        SDL_RenderDrawLine(r, 220 + slotW, 150 + (i * 2) * 58 + 11, 400, y + 11);
+        SDL_RenderDrawLine(r, 220 + slotW, 150 + (i * 2 + 1) * 58 + 11, 400, y + 11);
+    }
+
+    // Round 4 (2 slots - Boss Final)
+    for (int i = 0; i < 2; ++i) {
+        const int y = 237 + i * 232;
+        const bool active = (t.currentRound == 3);
+        drawBracketSlot(r, 580, y, slotW, slotH, t.round4Slots[static_cast<size_t>(i)], captain, active);
+        SDL_SetRenderDrawColor(r, 71, 85, 105, 255);
+        SDL_RenderDrawLine(r, 400 + slotW, 179 + (i * 2) * 116 + 11, 580, y + 11);
+        SDL_RenderDrawLine(r, 400 + slotW, 179 + (i * 2 + 1) * 116 + 11, 580, y + 11);
+    }
+
+    // Right Panel: Rival Scouting Card (x=766, y=136, w=474, h=460)
+    const int px = 766;
+    const int py = 136;
+    const int pw = 474;
+    const int ph = 460;
+    SDL_Rect panel{px, py, pw, ph};
+    SDL_SetRenderDrawColor(r, 20, 28, 45, 255);
+    SDL_RenderFillRect(r, &panel);
+
+    const auto& scout = blitz::getTeamSpec(blitz::getScoutedTeamId(state));
+    SDL_SetRenderDrawColor(r, scout.r, scout.g, scout.b, 255);
+    SDL_RenderDrawRect(r, &panel);
+
+    const char* header = t.scoutingBossPreview ? "SCOUTING: BOSS PREVIEW" : "SCOUTING: NEXT RIVAL";
+    drawText(r, px + 20, py + 20, 2, header, 250, 204, 21);
+
+    if (scout.isBoss) {
+        SDL_Rect badge{px + 20, py + 52, 130, 24};
+        SDL_SetRenderDrawColor(r, 153, 27, 27, 255);
+        SDL_RenderFillRect(r, &badge);
+        drawText(r, px + 30, py + 57, 2, "BOSS TEAM", 250, 204, 21);
+    }
+
+    drawText(r, px + 20, py + 92, 3, scout.name, scout.r, scout.g, scout.b);
+    drawText(r, px + 20, py + 132, 2, "TENDENCY:", 148, 163, 184);
+    drawText(r, px + 140, py + 132, 2, scout.tendencyLabel, 248, 250, 252);
+
+    // Scouting Stat Bars
+    drawText(r, px + 20, py + 180, 2, "SPEED", 226, 232, 240);
+    drawStatBar(r, px + 120, py + 182, 320, 14, scout.defenseSpeed / 310.0f, scout.r, scout.g, scout.b);
+
+    drawText(r, px + 20, py + 220, 2, "RUSH", 226, 232, 240);
+    drawStatBar(r, px + 120, py + 222, 320, 14, scout.rushMultiplier / 1.35f, scout.r, scout.g, scout.b);
+
+    drawText(r, px + 20, py + 260, 2, "COVER", 226, 232, 240);
+    drawStatBar(r, px + 120, py + 262, 320, 14, (36.0f - scout.coverageOffset) / 26.0f, scout.r, scout.g, scout.b);
+
+    drawText(r, px + 20, py + 300, 2, "TACKL", 226, 232, 240);
+    drawStatBar(r, px + 120, py + 302, 320, 14, scout.tackleRadius / 34.0f, scout.r, scout.g, scout.b);
+
+    SDL_Rect tipBox{px + 20, py + 348, pw - 40, 88};
+    SDL_SetRenderDrawColor(r, 15, 23, 42, 255);
+    SDL_RenderFillRect(r, &tipBox);
+    drawText(r, px + 32, py + 362, 2, "SCOUTING REPORT:", 250, 204, 21);
+    drawText(r, px + 32, py + 394, 1, scout.scoutingTip, 226, 232, 240);
+
+    drawText(r, 120, 646, 2, "A / SPACE: PLAY MATCH   Y / D-PAD: TOGGLE BOSS SCOUT   TAB / BACK: DRAFT", 226, 232, 240);
+}
+
 void renderField(SDL_Renderer* r, const blitz::GameState& state) {
     int shakeX = 0;
     int shakeY = 0;
@@ -249,7 +384,8 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
     SDL_SetRenderDrawColor(r, 226, 232, 240, 255);
     SDL_RenderDrawRect(r, &field);
 
-    // Defense players
+    // Defense players (colored by current rival/boss TeamSpec)
+    const auto& opp = blitz::getTeamSpec(blitz::getCurrentOpponentId(state));
     for (const auto& def : state.defense) {
         const int s = static_cast<int>(def.radius * 2.0f);
         SDL_Rect pr{
@@ -260,7 +396,7 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
         if (def.stunTimer > 0.0f) {
             SDL_SetRenderDrawColor(r, 148, 163, 184, 255);
         } else {
-            SDL_SetRenderDrawColor(r, 220, 38, 38, 255);
+            SDL_SetRenderDrawColor(r, opp.r, opp.g, opp.b, 255);
         }
         SDL_RenderFillRect(r, &pr);
     }
@@ -303,10 +439,12 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
     SDL_RenderFillRect(r, &ballRect);
 
     // Top HUD
-    char hudBuf[96];
+    char hudBuf[128];
     const int toGo = static_cast<int>(std::max(1.0f, std::round(state.firstDownLineYards - state.lineOfScrimmageYards)));
-    std::snprintf(hudBuf, sizeof(hudBuf), "OFF %d - %d DEF   DOWN %d & %d   YD %d",
-                  state.scoreOffense, state.scoreDefense, state.down, toGo,
+    std::snprintf(hudBuf, sizeof(hudBuf), "R%d/4 VS %s   OFF %d - %d DEF (TO %d)   DN %d & %d   YD %d",
+                  state.tournament.currentRound + 1, opp.name,
+                  state.scoreOffense, state.scoreDefense, blitz::kMatchTargetScore,
+                  state.down, toGo,
                   static_cast<int>(std::round(state.lineOfScrimmageYards)));
     drawText(r, 80, 24, 2, hudBuf, 248, 250, 252);
 
@@ -363,6 +501,26 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
         SDL_SetRenderDrawColor(r, 15, 23, 42, 235);
         SDL_RenderFillRect(r, &banner);
         drawText(r, 415, 340, 3, msg, mr, mg, mb);
+    } else if (state.phase == blitz::GamePhase::MatchOver) {
+        SDL_Rect banner{240, 260, 800, 170};
+        SDL_SetRenderDrawColor(r, 15, 23, 42, 240);
+        SDL_RenderFillRect(r, &banner);
+        if (state.tournament.champion) {
+            SDL_SetRenderDrawColor(r, 250, 204, 21, 255);
+            SDL_RenderDrawRect(r, &banner);
+            drawText(r, 340, 292, 3, "TOURNAMENT CHAMPION!", 250, 204, 21);
+            drawText(r, 370, 356, 2, "PRESS A / SPACE FOR NEW RUN", 226, 232, 240);
+        } else if (state.tournament.eliminated) {
+            SDL_SetRenderDrawColor(r, 239, 68, 68, 255);
+            SDL_RenderDrawRect(r, &banner);
+            drawText(r, 360, 292, 3, "KNOCKED OUT OF BRACKET!", 239, 68, 68);
+            drawText(r, 370, 356, 2, "PRESS A / SPACE TO RETRY", 226, 232, 240);
+        } else {
+            SDL_SetRenderDrawColor(r, 74, 222, 128, 255);
+            SDL_RenderDrawRect(r, &banner);
+            drawText(r, 340, 292, 3, "VICTORY! NEXT ROUND!", 74, 222, 128);
+            drawText(r, 370, 356, 2, "PRESS A / SPACE FOR BRACKET", 226, 232, 240);
+        }
     }
 }
 
@@ -478,6 +636,8 @@ int main(int argc, char* argv[]) {
 
         if (state.phase == blitz::GamePhase::Draft) {
             renderDraftScreen(renderer, state);
+        } else if (state.phase == blitz::GamePhase::Bracket) {
+            renderBracketScreen(renderer, state);
         } else {
             renderField(renderer, state);
         }
