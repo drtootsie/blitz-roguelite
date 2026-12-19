@@ -3,7 +3,7 @@
 Inspired by *Tape to Tape*, *NFL Blitz*, and *NFL Street*. *(Basketball moved to `jam-roguelite`; Soccer moved to `strikers-roguelite`.)*
 
 ## 1. Roguelite Run & Meta-Progression
-- [ ] **Captain & Archetype Draft:** Pick Speedster, Enforcer, Sharpshooter, or Playmaker with unique active signatures.
+- [x] **Captain & Archetype Draft:** Pick Speedster, Enforcer, Sharpshooter, or Playmaker with unique active signatures.
 - [ ] **Tournament Bracket & Rival Scouting:** 4-round knockout bracket leading to Boss Teams (*Gridiron Titans*, *Monstar Five*, *Iron Strikers*).
 - [ ] **Between-Match Relic Draft (1-of-3):** *Permanent On Fire*, *Explosive Tackles*, *Magnetic Ball*, *Teleport Pass*, *Giant Goalposts*, *Bumper Walls*.
 - [ ] **Duo / Synergy Relics (*Hades* / *Enter the Gungeon*):** Combining compatible relics unlocks evolved *Duo Relics* (e.g., *Explosive Tackles* + *Magnetic Ball* = *Shockwave Blitz*).
