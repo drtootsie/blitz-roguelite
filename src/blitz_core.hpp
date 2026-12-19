@@ -4,6 +4,9 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <fstream>
+#include <sstream>
+#include <string>
 
 namespace blitz {
 
@@ -29,7 +32,9 @@ enum class ArchetypeId : uint8_t {
     Enforcer = 1,
     Sharpshooter = 2,
     Playmaker = 3,
-    Count = 4
+    BlitzViper = 4,
+    IronLegend = 5,
+    Count = 6
 };
 
 struct ArchetypeSpec {
@@ -49,9 +54,10 @@ struct ArchetypeSpec {
     uint8_t r;
     uint8_t g;
     uint8_t b;
+    int unlockCost;
 };
 
-inline constexpr std::array<ArchetypeSpec, 4> kArchetypes{{
+inline constexpr std::array<ArchetypeSpec, 6> kArchetypes{{
     {
         ArchetypeId::Speedster,
         "SPEEDSTER",
@@ -66,7 +72,8 @@ inline constexpr std::array<ArchetypeSpec, 4> kArchetypes{{
         34.0f,
         5.5f,
         1.6f,
-        56, 189, 248
+        56, 189, 248,
+        0
     },
     {
         ArchetypeId::Enforcer,
@@ -82,7 +89,8 @@ inline constexpr std::array<ArchetypeSpec, 4> kArchetypes{{
         30.0f,
         6.0f,
         1.2f,
-        239, 68, 68
+        239, 68, 68,
+        0
     },
     {
         ArchetypeId::Sharpshooter,
@@ -98,7 +106,8 @@ inline constexpr std::array<ArchetypeSpec, 4> kArchetypes{{
         36.0f,
         4.5f,
         2.0f,
-        250, 204, 21
+        250, 204, 21,
+        0
     },
     {
         ArchetypeId::Playmaker,
@@ -114,7 +123,42 @@ inline constexpr std::array<ArchetypeSpec, 4> kArchetypes{{
         42.0f,
         4.0f,
         2.2f,
-        74, 222, 128
+        74, 222, 128,
+        0
+    },
+    {
+        ArchetypeId::BlitzViper,
+        "BLITZ VIPER",
+        "WR / KR",
+        "SONIC JUKE",
+        "HYPER SPEED + TURBO REFILL",
+        365.0f,
+        555.0f,
+        740.0f,
+        30.0f,
+        0.90f,
+        40.0f,
+        4.8f,
+        1.8f,
+        236, 72, 153,
+        25
+    },
+    {
+        ArchetypeId::IronLegend,
+        "IRON LEGEND",
+        "QB / LB",
+        "TITAN PULSE",
+        "SHOCKWAVE + LASER SPIRAL",
+        310.0f,
+        485.0f,
+        880.0f,
+        40.0f,
+        1.50f,
+        36.0f,
+        5.0f,
+        1.8f,
+        245, 158, 11,
+        40
     }
 }};
 
@@ -174,6 +218,7 @@ inline const TeamSpec& getTeamSpec(int teamId) {
 
 enum class GamePhase : uint8_t {
     Draft = 0,
+    LockerRoom,
     Bracket,
     RelicDraft,
     CursePact,
@@ -182,6 +227,145 @@ enum class GamePhase : uint8_t {
     LivePlay,
     PlayOver,
     MatchOver
+};
+
+enum class StadiumId : uint8_t {
+    NeonTurf = 0,
+    MidnightDome = 1,
+    VolcanoBowl = 2,
+    IceColiseum = 3,
+    Count = 4
+};
+
+struct StadiumSpec {
+    StadiumId id;
+    const char* name;
+    const char* perkDesc;
+    int unlockCost;
+    uint8_t turfR;
+    uint8_t turfG;
+    uint8_t turfB;
+    uint8_t ezLeftR;
+    uint8_t ezLeftG;
+    uint8_t ezLeftB;
+    uint8_t ezRightR;
+    uint8_t ezRightG;
+    uint8_t ezRightB;
+    uint8_t lineR;
+    uint8_t lineG;
+    uint8_t lineB;
+    float turboRegenMult;
+    float passSpeedMult;
+};
+
+inline constexpr std::array<StadiumSpec, 4> kStadiums{{
+    {
+        StadiumId::NeonTurf,
+        "NEON TURF",
+        "CLASSIC ARENA (STANDARD RULES)",
+        0,
+        20, 83, 45,
+        30, 58, 138,
+        127, 29, 29,
+        134, 239, 172,
+        1.0f, 1.0f
+    },
+    {
+        StadiumId::MidnightDome,
+        "MIDNIGHT DOME",
+        "+10 PCT TURBO REGEN +5 PCT PASS",
+        20,
+        17, 24, 39,
+        49, 46, 129,
+        88, 28, 135,
+        56, 189, 248,
+        1.10f, 1.05f
+    },
+    {
+        StadiumId::VolcanoBowl,
+        "VOLCANO BOWL",
+        "+20 PCT TURBO REGEN",
+        30,
+        45, 24, 16,
+        154, 52, 18,
+        127, 29, 29,
+        251, 146, 60,
+        1.20f, 1.0f
+    },
+    {
+        StadiumId::IceColiseum,
+        "ICE COLISEUM",
+        "+15 PCT PASS VELOCITY",
+        35,
+        15, 41, 66,
+        14, 116, 144,
+        30, 64, 175,
+        186, 230, 253,
+        1.0f, 1.15f
+    }
+}};
+
+inline const StadiumSpec& getStadiumSpec(StadiumId id) {
+    const auto idx = static_cast<size_t>(id);
+    if (idx >= kStadiums.size()) {
+        return kStadiums[0];
+    }
+    return kStadiums[idx];
+}
+
+enum class AchievementId : uint8_t {
+    Boomshakalaka = 0,
+    NoFlagsAllowed = 1,
+    TripleSportChampion = 2,
+    Count = 3
+};
+
+inline constexpr int kBoomshakalakaTarget = 10;
+inline constexpr int kNoFlagsAllowedTarget = 50;
+inline constexpr uint8_t kTripleSportBossMask = 0x07;
+
+struct AchievementSpec {
+    AchievementId id;
+    const char* name;
+    const char* desc;
+    int targetCount;
+};
+
+inline constexpr std::array<AchievementSpec, 3> kAchievements{{
+    {
+        AchievementId::Boomshakalaka,
+        "BOOMSHAKALAKA",
+        "REACH 10 ON-FIRE STREAKS (2+ PLAY COMBOS)",
+        kBoomshakalakaTarget
+    },
+    {
+        AchievementId::NoFlagsAllowed,
+        "NO FLAGS ALLOWED",
+        "DELIVER 50 LATE HITS AFTER THE WHISTLE",
+        kNoFlagsAllowedTarget
+    },
+    {
+        AchievementId::TripleSportChampion,
+        "TRIPLE-SPORT CHAMPION",
+        "DEFEAT ALL 3 SPORT BOSSES IN FINALS",
+        3
+    }
+}};
+
+inline const AchievementSpec& getAchievementSpec(AchievementId id) {
+    const auto idx = static_cast<size_t>(id);
+    if (idx >= kAchievements.size()) {
+        return kAchievements[0];
+    }
+    return kAchievements[idx];
+}
+
+enum class LockerCategory : uint8_t {
+    Captains = 0,
+    Stadiums = 1,
+    StartingRelics = 2,
+    Achievements = 3,
+    Count = 4
 };
 
 enum class RelicId : uint8_t {
@@ -415,11 +599,13 @@ struct InputState {
     float moveY = 0.0f;
     bool turboHeld = false;
     bool actionAPressed = false; // Draft confirm / Snap / Pass nearest / Dive tackle
-    bool actionXPressed = false; // Pass WR1 / Dive
-    bool actionBPressed = false; // Pass WR2 / Juke
-    bool actionYPressed = false; // Signature ability
+    bool actionXPressed = false; // Pass WR1 / Dive / Locker Room
+    bool actionBPressed = false; // Pass WR2 / Juke / Back
+    bool actionYPressed = false; // Signature ability / Achievements
     bool navLeftPressed = false;
     bool navRightPressed = false;
+    bool navUpPressed = false;
+    bool navDownPressed = false;
     bool backToDraftPressed = false;
 };
 
@@ -460,6 +646,36 @@ struct TournamentState {
     bool eliminated = false;
     bool champion = false;
     bool scoutingBossPreview = false;
+};
+
+inline constexpr std::array<int, 6> kStartingRelicCosts{{
+    30, // PermanentOnFire
+    30, // ExplosiveTackles
+    25, // MagneticBall
+    35, // TeleportPass
+    30, // GiantGoalposts
+    25  // BumperWalls
+}};
+
+inline int getStartingRelicCost(RelicId id) {
+    const auto idx = static_cast<size_t>(id);
+    if (idx >= kStartingRelicCosts.size()) return 30;
+    return kStartingRelicCosts[idx];
+}
+
+struct MetaProfile {
+    int trophyTokens = 0;
+    int totalTokensEarned = 0;
+    std::array<bool, static_cast<size_t>(ArchetypeId::Count)> unlockedCaptains{true, true, true, true, false, false};
+    std::array<bool, static_cast<size_t>(StadiumId::Count)> unlockedStadiums{true, false, false, false};
+    std::array<bool, static_cast<size_t>(RelicId::Count)> unlockedStartingRelics{};
+    StadiumId selectedStadium = StadiumId::NeonTurf;
+    int equippedStartingRelic = -1;
+
+    int onFireStreaks = 0;
+    int lateHits = 0;
+    uint8_t defeatedBossMask = 0; // bit 0=Gridiron Titans (6), bit 1=Monstar Five (7), bit 2=Iron Strikers (8)
+    std::array<bool, static_cast<size_t>(AchievementId::Count)> unlockedAchievements{};
 };
 
 struct GameState {
@@ -506,7 +722,289 @@ struct GameState {
     int curseChoiceCount = 0;
     int selectedCurseChoice = 0;
     bool cursePactOfferedThisRound = false;
+
+    // Wave 5: Locker Room Meta-Shop, Currency & Persistent Achievements
+    MetaProfile meta{};
+    bool metaDirty = false;
+    int lastTokensAwarded = 0;
+    int onFireCombo = 0;
+    bool onFireActive = false;
+    LockerCategory lockerCategory = LockerCategory::Captains;
+    int lockerCursor = 0;
+    float lateHitFlashTimer = 0.0f;
 };
+
+inline bool isCaptainUnlocked(const MetaProfile& meta, ArchetypeId id) {
+    const auto idx = static_cast<size_t>(id);
+    return idx < meta.unlockedCaptains.size() && meta.unlockedCaptains[idx];
+}
+
+inline bool isStadiumUnlocked(const MetaProfile& meta, StadiumId id) {
+    const auto idx = static_cast<size_t>(id);
+    return idx < meta.unlockedStadiums.size() && meta.unlockedStadiums[idx];
+}
+
+inline bool isStartingRelicUnlocked(const MetaProfile& meta, RelicId id) {
+    const auto idx = static_cast<size_t>(id);
+    return idx < meta.unlockedStartingRelics.size() && meta.unlockedStartingRelics[idx];
+}
+
+inline bool hasAchievement(const MetaProfile& meta, AchievementId id) {
+    const auto idx = static_cast<size_t>(id);
+    return idx < meta.unlockedAchievements.size() && meta.unlockedAchievements[idx];
+}
+
+inline int countUnlockedAchievements(const MetaProfile& meta) {
+    int c = 0;
+    for (bool unlocked : meta.unlockedAchievements) {
+        if (unlocked) ++c;
+    }
+    return c;
+}
+
+inline int countDefeatedBosses(const MetaProfile& meta) {
+    int c = 0;
+    for (int i = 0; i < kBossTeamCount; ++i) {
+        if ((meta.defeatedBossMask & (1u << i)) != 0) ++c;
+    }
+    return c;
+}
+
+inline bool evaluateAchievements(GameState& state) {
+    bool newlyUnlocked = false;
+    if (state.meta.onFireStreaks >= kBoomshakalakaTarget &&
+        !state.meta.unlockedAchievements[static_cast<size_t>(AchievementId::Boomshakalaka)]) {
+        state.meta.unlockedAchievements[static_cast<size_t>(AchievementId::Boomshakalaka)] = true;
+        newlyUnlocked = true;
+    }
+    if (state.meta.lateHits >= kNoFlagsAllowedTarget &&
+        !state.meta.unlockedAchievements[static_cast<size_t>(AchievementId::NoFlagsAllowed)]) {
+        state.meta.unlockedAchievements[static_cast<size_t>(AchievementId::NoFlagsAllowed)] = true;
+        newlyUnlocked = true;
+    }
+    if ((state.meta.defeatedBossMask & kTripleSportBossMask) == kTripleSportBossMask &&
+        !state.meta.unlockedAchievements[static_cast<size_t>(AchievementId::TripleSportChampion)]) {
+        state.meta.unlockedAchievements[static_cast<size_t>(AchievementId::TripleSportChampion)] = true;
+        newlyUnlocked = true;
+    }
+    if (newlyUnlocked) {
+        state.metaDirty = true;
+    }
+    return newlyUnlocked;
+}
+
+inline int getLockerCategoryItemCount(LockerCategory cat) {
+    switch (cat) {
+        case LockerCategory::Captains: return static_cast<int>(ArchetypeId::Count);
+        case LockerCategory::Stadiums: return static_cast<int>(StadiumId::Count);
+        case LockerCategory::StartingRelics: return static_cast<int>(RelicId::Count);
+        case LockerCategory::Achievements: return static_cast<int>(AchievementId::Count);
+        default: return 1;
+    }
+}
+
+inline void cycleLockerCategory(GameState& state, int delta) {
+    const int count = static_cast<int>(LockerCategory::Count);
+    int idx = (static_cast<int>(state.lockerCategory) + delta) % count;
+    if (idx < 0) idx += count;
+    state.lockerCategory = static_cast<LockerCategory>(idx);
+    state.lockerCursor = 0;
+}
+
+inline void cycleLockerCursor(GameState& state, int delta) {
+    const int count = getLockerCategoryItemCount(state.lockerCategory);
+    if (count <= 0) return;
+    int idx = (state.lockerCursor + delta) % count;
+    if (idx < 0) idx += count;
+    state.lockerCursor = idx;
+}
+
+inline bool activateLockerSelection(GameState& state) {
+    const int itemCount = getLockerCategoryItemCount(state.lockerCategory);
+    if (itemCount <= 0) return false;
+    const int idx = std::clamp(state.lockerCursor, 0, itemCount - 1);
+
+    if (state.lockerCategory == LockerCategory::Captains) {
+        const auto capId = static_cast<ArchetypeId>(idx);
+        const auto& spec = getArchetypeSpec(capId);
+        if (isCaptainUnlocked(state.meta, capId)) {
+            state.selectedArchetype = capId;
+            return true;
+        }
+        if (state.meta.trophyTokens >= spec.unlockCost) {
+            state.meta.trophyTokens -= spec.unlockCost;
+            state.meta.unlockedCaptains[static_cast<size_t>(capId)] = true;
+            state.selectedArchetype = capId;
+            state.metaDirty = true;
+            return true;
+        }
+        return false;
+    }
+
+    if (state.lockerCategory == LockerCategory::Stadiums) {
+        const auto stadId = static_cast<StadiumId>(idx);
+        const auto& spec = getStadiumSpec(stadId);
+        if (isStadiumUnlocked(state.meta, stadId)) {
+            state.meta.selectedStadium = stadId;
+            state.metaDirty = true;
+            return true;
+        }
+        if (state.meta.trophyTokens >= spec.unlockCost) {
+            state.meta.trophyTokens -= spec.unlockCost;
+            state.meta.unlockedStadiums[static_cast<size_t>(stadId)] = true;
+            state.meta.selectedStadium = stadId;
+            state.metaDirty = true;
+            return true;
+        }
+        return false;
+    }
+
+    if (state.lockerCategory == LockerCategory::StartingRelics) {
+        const auto relicId = static_cast<RelicId>(idx);
+        const int cost = getStartingRelicCost(relicId);
+        if (isStartingRelicUnlocked(state.meta, relicId)) {
+            state.meta.equippedStartingRelic =
+                (state.meta.equippedStartingRelic == idx) ? -1 : idx;
+            state.metaDirty = true;
+            return true;
+        }
+        if (state.meta.trophyTokens >= cost) {
+            state.meta.trophyTokens -= cost;
+            state.meta.unlockedStartingRelics[static_cast<size_t>(relicId)] = true;
+            state.meta.equippedStartingRelic = idx;
+            state.metaDirty = true;
+            return true;
+        }
+        return false;
+    }
+
+    return false;
+}
+
+inline std::string serializeMetaProfile(const MetaProfile& meta) {
+    std::ostringstream oss;
+    oss << "version=1\n";
+    oss << "trophy_tokens=" << meta.trophyTokens << "\n";
+    oss << "total_tokens_earned=" << meta.totalTokensEarned << "\n";
+    oss << "unlocked_captains=";
+    for (bool b : meta.unlockedCaptains) oss << (b ? '1' : '0');
+    oss << "\n";
+    oss << "unlocked_stadiums=";
+    for (bool b : meta.unlockedStadiums) oss << (b ? '1' : '0');
+    oss << "\n";
+    oss << "unlocked_relics=";
+    for (bool b : meta.unlockedStartingRelics) oss << (b ? '1' : '0');
+    oss << "\n";
+    oss << "selected_stadium=" << static_cast<int>(meta.selectedStadium) << "\n";
+    oss << "equipped_starting_relic=" << meta.equippedStartingRelic << "\n";
+    oss << "on_fire_streaks=" << meta.onFireStreaks << "\n";
+    oss << "late_hits=" << meta.lateHits << "\n";
+    oss << "defeated_boss_mask=" << static_cast<int>(meta.defeatedBossMask) << "\n";
+    oss << "unlocked_achievements=";
+    for (bool b : meta.unlockedAchievements) oss << (b ? '1' : '0');
+    oss << "\n";
+    return oss.str();
+}
+
+inline bool deserializeMetaProfile(const std::string& data, MetaProfile& outMeta) {
+    MetaProfile parsed{};
+    bool sawAnyField = false;
+    std::istringstream iss(data);
+    std::string line;
+    while (std::getline(iss, line)) {
+        if (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
+        const size_t eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        const std::string key = line.substr(0, eq);
+        const std::string val = line.substr(eq + 1);
+        sawAnyField = true;
+
+        try {
+            if (key == "trophy_tokens") {
+                parsed.trophyTokens = std::max(0, std::stoi(val));
+            } else if (key == "total_tokens_earned") {
+                parsed.totalTokensEarned = std::max(0, std::stoi(val));
+            } else if (key == "unlocked_captains") {
+                for (size_t i = 0; i < parsed.unlockedCaptains.size() && i < val.size(); ++i) {
+                    if (i < 4) {
+                        parsed.unlockedCaptains[i] = true; // Base captains always unlocked
+                    } else {
+                        parsed.unlockedCaptains[i] = (val[i] == '1');
+                    }
+                }
+            } else if (key == "unlocked_stadiums") {
+                for (size_t i = 0; i < parsed.unlockedStadiums.size() && i < val.size(); ++i) {
+                    if (i == 0) {
+                        parsed.unlockedStadiums[i] = true; // Neon Turf always unlocked
+                    } else {
+                        parsed.unlockedStadiums[i] = (val[i] == '1');
+                    }
+                }
+            } else if (key == "unlocked_relics") {
+                for (size_t i = 0; i < parsed.unlockedStartingRelics.size() && i < val.size(); ++i) {
+                    parsed.unlockedStartingRelics[i] = (val[i] == '1');
+                }
+            } else if (key == "selected_stadium") {
+                const int s = std::clamp(std::stoi(val), 0, static_cast<int>(StadiumId::Count) - 1);
+                parsed.selectedStadium = static_cast<StadiumId>(s);
+            } else if (key == "equipped_starting_relic") {
+                const int r = std::stoi(val);
+                parsed.equippedStartingRelic = (r >= 0 && r < static_cast<int>(RelicId::Count)) ? r : -1;
+            } else if (key == "on_fire_streaks") {
+                parsed.onFireStreaks = std::max(0, std::stoi(val));
+            } else if (key == "late_hits") {
+                parsed.lateHits = std::max(0, std::stoi(val));
+            } else if (key == "defeated_boss_mask") {
+                parsed.defeatedBossMask = static_cast<uint8_t>(std::stoi(val) & kTripleSportBossMask);
+            } else if (key == "unlocked_achievements") {
+                for (size_t i = 0; i < parsed.unlockedAchievements.size() && i < val.size(); ++i) {
+                    parsed.unlockedAchievements[i] = (val[i] == '1');
+                }
+            }
+        } catch (...) {
+            // Ignore malformed numeric fields while keeping valid ones
+        }
+    }
+
+    if (!sawAnyField) return false;
+    if (!isStadiumUnlocked(parsed, parsed.selectedStadium)) {
+        parsed.selectedStadium = StadiumId::NeonTurf;
+    }
+    if (parsed.equippedStartingRelic >= 0 &&
+        !isStartingRelicUnlocked(parsed, static_cast<RelicId>(parsed.equippedStartingRelic))) {
+        parsed.equippedStartingRelic = -1;
+    }
+    if (parsed.onFireStreaks >= kBoomshakalakaTarget) {
+        parsed.unlockedAchievements[static_cast<size_t>(AchievementId::Boomshakalaka)] = true;
+    }
+    if (parsed.lateHits >= kNoFlagsAllowedTarget) {
+        parsed.unlockedAchievements[static_cast<size_t>(AchievementId::NoFlagsAllowed)] = true;
+    }
+    if ((parsed.defeatedBossMask & kTripleSportBossMask) == kTripleSportBossMask) {
+        parsed.unlockedAchievements[static_cast<size_t>(AchievementId::TripleSportChampion)] = true;
+    }
+    outMeta = parsed;
+    return true;
+}
+
+inline bool saveMetaProfileToFile(const MetaProfile& meta, const std::string& filePath) {
+    if (filePath.empty()) return false;
+    std::ofstream out(filePath, std::ios::trunc);
+    if (!out.is_open()) return false;
+    out << serializeMetaProfile(meta);
+    return out.good();
+}
+
+inline bool loadMetaProfileFromFile(const std::string& filePath, MetaProfile& outMeta) {
+    if (filePath.empty()) return false;
+    std::ifstream in(filePath);
+    if (!in.is_open()) return false;
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    return deserializeMetaProfile(ss.str(), outMeta);
+}
 
 inline bool hasRelic(const GameState& state, RelicId id) {
     const auto idx = static_cast<size_t>(id);
@@ -745,14 +1243,24 @@ inline void startNewDrive(GameState& state, float startYards = 20.0f) {
 }
 
 inline void selectArchetype(GameState& state, ArchetypeId id) {
-    state.selectedArchetype = id;
+    if (isCaptainUnlocked(state.meta, id)) {
+        state.selectedArchetype = id;
+    }
 }
 
 inline void cycleArchetype(GameState& state, int delta) {
     const int count = static_cast<int>(ArchetypeId::Count);
-    int idx = (static_cast<int>(state.selectedArchetype) + delta) % count;
-    if (idx < 0) idx += count;
-    state.selectedArchetype = static_cast<ArchetypeId>(idx);
+    const int step = (delta >= 0) ? 1 : -1;
+    int idx = static_cast<int>(state.selectedArchetype);
+    for (int i = 0; i < count; ++i) {
+        idx = (idx + step) % count;
+        if (idx < 0) idx += count;
+        const auto cand = static_cast<ArchetypeId>(idx);
+        if (isCaptainUnlocked(state.meta, cand)) {
+            state.selectedArchetype = cand;
+            return;
+        }
+    }
 }
 
 inline void initTournament(GameState& state, int seed = 0) {
@@ -816,6 +1324,9 @@ inline void startCurrentRoundMatch(GameState& state) {
     state.halftimeTriggered = false;
     state.activeHalftimeChaos = HalftimeChaosId::None;
     state.halftimeChaosTimer = 0.0f;
+    state.onFireCombo = 0;
+    state.onFireActive = false;
+    state.lateHitFlashTimer = 0.0f;
     startNewDrive(state, 20.0f);
 }
 
@@ -826,6 +1337,15 @@ inline void advanceTournamentAfterWin(GameState& state) {
     t.wins += 1;
     t.scoutingBossPreview = false;
     state.cursePactOfferedThisRound = false;
+
+    int tokenReward = 10;
+    if (t.currentRound == kTotalRounds - 1) {
+        tokenReward += 25;
+    }
+    state.meta.trophyTokens += tokenReward;
+    state.meta.totalTokensEarned += tokenReward;
+    state.lastTokensAwarded = tokenReward;
+    state.metaDirty = true;
 
     if (t.currentRound == 0) {
         t.round2Slots[0] = -1;
@@ -870,14 +1390,27 @@ inline void advanceTournamentAfterWin(GameState& state) {
     }
 
     t.champion = true;
+    const int bossBit = t.bossTeamId - kFirstBossTeam;
+    if (bossBit >= 0 && bossBit < kBossTeamCount) {
+        state.meta.defeatedBossMask |= static_cast<uint8_t>(1u << bossBit);
+        evaluateAchievements(state);
+    }
 }
 
 inline void recordTournamentLoss(GameState& state) {
     state.tournament.losses += 1;
     state.tournament.eliminated = true;
+    constexpr int consolationTokens = 3;
+    state.meta.trophyTokens += consolationTokens;
+    state.meta.totalTokensEarned += consolationTokens;
+    state.lastTokensAwarded = consolationTokens;
+    state.metaDirty = true;
 }
 
 inline void confirmDraftAndStart(GameState& state, int seed = 0) {
+    if (!isCaptainUnlocked(state.meta, state.selectedArchetype)) {
+        state.selectedArchetype = ArchetypeId::Speedster;
+    }
     initTournament(state, seed);
     state.scoreOffense = 0;
     state.scoreDefense = 0;
@@ -898,6 +1431,19 @@ inline void confirmDraftAndStart(GameState& state, int seed = 0) {
     state.curseChoiceCount = 0;
     state.selectedCurseChoice = 0;
     state.cursePactOfferedThisRound = false;
+    state.lastTokensAwarded = 0;
+    state.onFireCombo = 0;
+    state.onFireActive = false;
+    state.lateHitFlashTimer = 0.0f;
+
+    if (state.meta.equippedStartingRelic >= 0 &&
+        state.meta.equippedStartingRelic < static_cast<int>(RelicId::Count)) {
+        const auto startRelic = static_cast<RelicId>(state.meta.equippedStartingRelic);
+        if (isStartingRelicUnlocked(state.meta, startRelic)) {
+            grantRelic(state, startRelic);
+        }
+    }
+
     state.phase = GamePhase::Bracket;
 }
 
@@ -923,8 +1469,10 @@ inline bool activateSignature(GameState& state) {
     state.signatureCooldown = spec.signatureCooldown;
     state.screenShakeTimer = 0.18f;
 
-    // Enforcer Shockwave Hit (or any captain with Explosive Tackles): knocks back nearby defenders
-    if (state.selectedArchetype == ArchetypeId::Enforcer || hasRelic(state, RelicId::ExplosiveTackles)) {
+    // Enforcer / IronLegend Shockwave Hit (or any captain with Explosive Tackles): knocks back nearby defenders
+    if (state.selectedArchetype == ArchetypeId::Enforcer ||
+        state.selectedArchetype == ArchetypeId::IronLegend ||
+        hasRelic(state, RelicId::ExplosiveTackles)) {
         const auto& captain = state.offense[state.controlledOffenseIndex];
         float shockRadius = spec.tackleRadius * 2.6f;
         if (hasRelic(state, RelicId::ExplosiveTackles)) {
@@ -936,8 +1484,9 @@ inline bool activateSignature(GameState& state) {
         const float push = 95.0f * spec.tackleForce;
         triggerShockwaveBlast(state, captain.x, captain.y, shockRadius, push, 1.25f);
     }
-    // Speedster Afterburner: instant turbo refill boost
-    if (state.selectedArchetype == ArchetypeId::Speedster) {
+    // Speedster / BlitzViper: instant turbo refill boost
+    if (state.selectedArchetype == ArchetypeId::Speedster ||
+        state.selectedArchetype == ArchetypeId::BlitzViper) {
         state.turboMeter = std::min(100.0f, state.turboMeter + 45.0f);
     }
     return true;
@@ -973,8 +1522,10 @@ inline bool throwPassToReceiver(GameState& state, int receiverIndex) {
         return true;
     }
 
-    float passSpeed = spec.passSpeed;
-    if (state.selectedArchetype == ArchetypeId::Sharpshooter && state.signatureActiveTimer > 0.0f) {
+    float passSpeed = spec.passSpeed * getStadiumSpec(state.meta.selectedStadium).passSpeedMult;
+    if ((state.selectedArchetype == ArchetypeId::Sharpshooter ||
+         state.selectedArchetype == ArchetypeId::IronLegend) &&
+        state.signatureActiveTimer > 0.0f) {
         passSpeed *= 1.35f;
     }
     if (hasCurse(state, CurseId::BloodPact)) {
@@ -1011,11 +1562,27 @@ inline bool throwPassToReceiver(GameState& state, int receiverIndex) {
     return true;
 }
 
+inline void recordOnFirePlaySuccess(GameState& state) {
+    state.onFireCombo += 1;
+    if (!state.onFireActive && state.onFireCombo >= 2) {
+        state.onFireActive = true;
+        state.meta.onFireStreaks += 1;
+        state.metaDirty = true;
+        evaluateAchievements(state);
+    }
+}
+
+inline void resetOnFireStreak(GameState& state) {
+    state.onFireCombo = 0;
+    state.onFireActive = false;
+}
+
 inline void finishPlay(GameState& state, PlayOutcome outcome, float spotYards) {
     state.lastOutcome = outcome;
     state.phase = GamePhase::PlayOver;
     state.playOverTimer = 1.45f;
     state.ball.inFlight = false;
+    state.lateHitFlashTimer = 0.0f;
 
     if (outcome == PlayOutcome::Touchdown) {
         int pts = 7;
@@ -1036,15 +1603,25 @@ inline void finishPlay(GameState& state, PlayOutcome outcome, float spotYards) {
         }
         state.scoreOffense += pts;
         state.screenShakeTimer = 0.35f;
+        recordOnFirePlaySuccess(state);
         return;
     }
 
     if (outcome == PlayOutcome::Incomplete) {
+        resetOnFireStreak(state);
         state.down += 1;
         if (state.down > kMaxDowns) {
             state.lastOutcome = PlayOutcome::TurnoverOnDowns;
             state.scoreDefense += 3;
         }
+        return;
+    }
+
+    if (outcome == PlayOutcome::FirstDown) {
+        recordOnFirePlaySuccess(state);
+        state.down = 1;
+        state.lineOfScrimmageYards = std::clamp(spotYards, 1.0f, 99.0f);
+        state.firstDownLineYards = std::min(100.0f, state.lineOfScrimmageYards + kFirstDownYards);
         return;
     }
 
@@ -1054,7 +1631,9 @@ inline void finishPlay(GameState& state, PlayOutcome outcome, float spotYards) {
         state.down = 1;
         state.firstDownLineYards = std::min(100.0f, state.lineOfScrimmageYards + kFirstDownYards);
         state.lastOutcome = PlayOutcome::FirstDown;
+        recordOnFirePlaySuccess(state);
     } else {
+        resetOnFireStreak(state);
         state.down += 1;
         if (state.down > kMaxDowns) {
             state.lastOutcome = PlayOutcome::TurnoverOnDowns;
@@ -1070,6 +1649,9 @@ inline void stepGame(GameState& state, const InputState& input, float dt) {
     if (state.screenShakeTimer > 0.0f) {
         state.screenShakeTimer = std::max(0.0f, state.screenShakeTimer - dt);
     }
+    if (state.lateHitFlashTimer > 0.0f) {
+        state.lateHitFlashTimer = std::max(0.0f, state.lateHitFlashTimer - dt);
+    }
 
     if (input.backToDraftPressed && state.phase != GamePhase::Draft) {
         state.phase = GamePhase::Draft;
@@ -1079,8 +1661,33 @@ inline void stepGame(GameState& state, const InputState& input, float dt) {
     if (state.phase == GamePhase::Draft) {
         if (input.navLeftPressed) cycleArchetype(state, -1);
         if (input.navRightPressed) cycleArchetype(state, +1);
+        if (input.actionXPressed) {
+            state.lockerCategory = LockerCategory::Captains;
+            state.lockerCursor = 0;
+            state.phase = GamePhase::LockerRoom;
+            return;
+        }
+        if (input.actionYPressed) {
+            state.lockerCategory = LockerCategory::Achievements;
+            state.lockerCursor = 0;
+            state.phase = GamePhase::LockerRoom;
+            return;
+        }
         if (input.actionAPressed) {
             confirmDraftAndStart(state, state.tournament.runSeed);
+        }
+        return;
+    }
+
+    if (state.phase == GamePhase::LockerRoom) {
+        if (input.navUpPressed) cycleLockerCategory(state, -1);
+        if (input.navDownPressed || input.actionYPressed) cycleLockerCategory(state, +1);
+        if (input.navLeftPressed) cycleLockerCursor(state, -1);
+        if (input.navRightPressed) cycleLockerCursor(state, +1);
+        if (input.actionAPressed) {
+            activateLockerSelection(state);
+        } else if (input.actionBPressed) {
+            state.phase = GamePhase::Draft;
         }
         return;
     }
@@ -1142,6 +1749,40 @@ inline void stepGame(GameState& state, const InputState& input, float dt) {
 
     if (state.phase == GamePhase::PlayOver) {
         state.playOverTimer -= dt;
+
+        // Post-whistle late hits (No Flags Allowed): chase or lunge into defenders during PlayOver
+        const float moveMag = std::hypot(input.moveX, input.moveY);
+        const bool lungeHit = input.actionXPressed || input.actionBPressed;
+        if (moveMag > 0.1f || lungeHit) {
+            auto& ctrl = state.offense[state.controlledOffenseIndex];
+            const auto& spec = getArchetypeSpec(state.selectedArchetype);
+            if (moveMag > 0.1f) {
+                const float norm = (moveMag > 1.0f) ? moveMag : 1.0f;
+                const float lateSpeed = spec.baseSpeed * 0.90f;
+                ctrl.x = clampFieldX(ctrl.x + (input.moveX / norm) * lateSpeed * dt);
+                ctrl.y = clampFieldY(ctrl.y + (input.moveY / norm) * lateSpeed * dt);
+            }
+            const float hitRadius = lungeHit ? 68.0f : 44.0f;
+            for (auto& def : state.defense) {
+                if (def.stunTimer > 0.0f) continue;
+                const float dx = def.x - ctrl.x;
+                const float dy = def.y - ctrl.y;
+                const float dist = std::hypot(dx, dy);
+                if (dist <= hitRadius) {
+                    const float nx = (dist > 0.001f) ? (dx / dist) : 1.0f;
+                    const float ny = (dist > 0.001f) ? (dy / dist) : 0.0f;
+                    def.x = clampFieldX(def.x + nx * 85.0f);
+                    def.y = clampFieldY(def.y + ny * 85.0f);
+                    def.stunTimer = 1.1f;
+                    state.screenShakeTimer = 0.16f;
+                    state.lateHitFlashTimer = 0.65f;
+                    state.meta.lateHits += 1;
+                    state.metaDirty = true;
+                    evaluateAchievements(state);
+                }
+            }
+        }
+
         if (state.playOverTimer <= 0.0f || input.actionAPressed) {
             const int targetScore = getMatchTargetScore(state);
             if (state.scoreOffense >= targetScore) {
@@ -1243,18 +1884,22 @@ inline void stepGame(GameState& state, const InputState& input, float dt) {
 
     const bool onFire = hasRelic(state, RelicId::PermanentOnFire);
     const bool noTurboRegen = hasCurse(state, CurseId::GlassCannon);
+    const float stadiumTurboMult = getStadiumSpec(state.meta.selectedStadium).turboRegenMult;
     const bool usingTurbo = input.turboHeld && ((onFire && !noTurboRegen) || state.turboMeter > 1.0f) && mlen > 0.1f;
     if (onFire && !noTurboRegen) {
         state.turboMeter = 100.0f;
     } else if (usingTurbo) {
         state.turboMeter = std::max(0.0f, state.turboMeter - 36.0f * dt);
     } else if (!noTurboRegen) {
-        state.turboMeter = std::min(100.0f, state.turboMeter + 22.0f * dt);
+        state.turboMeter = std::min(100.0f, state.turboMeter + 22.0f * stadiumTurboMult * dt);
     }
 
     float moveSpeed = usingTurbo ? spec.turboSpeed : spec.baseSpeed;
     if (onFire) {
         moveSpeed *= 1.18f;
+    }
+    if (state.onFireActive) {
+        moveSpeed *= 1.10f;
     }
     if (state.warpInfernoTimer > 0.0f) {
         moveSpeed *= 1.30f;
@@ -1269,7 +1914,8 @@ inline void stepGame(GameState& state, const InputState& input, float dt) {
         moveSpeed *= 1.20f;
     }
     if (state.signatureActiveTimer > 0.0f) {
-        if (state.selectedArchetype == ArchetypeId::Speedster) {
+        if (state.selectedArchetype == ArchetypeId::Speedster ||
+            state.selectedArchetype == ArchetypeId::BlitzViper) {
             moveSpeed *= 1.32f;
         } else if (state.selectedArchetype == ArchetypeId::Playmaker) {
             moveSpeed *= 1.18f;
@@ -1461,7 +2107,8 @@ inline void stepGame(GameState& state, const InputState& input, float dt) {
         if (!state.ball.inFlight && state.ball.carrierIndex >= 0) {
             const auto& carrier = state.offense[state.ball.carrierIndex];
             const float tackleDist = std::hypot(def.x - carrier.x, def.y - carrier.y);
-            const bool evadeActive = (state.selectedArchetype == ArchetypeId::Speedster &&
+            const bool evadeActive = ((state.selectedArchetype == ArchetypeId::Speedster ||
+                                       state.selectedArchetype == ArchetypeId::BlitzViper) &&
                                       state.signatureActiveTimer > 0.0f);
 
             // Explosive Tackles: first contact per play triggers shockwave blast instead of tackle
