@@ -320,6 +320,78 @@ void renderBracketScreen(SDL_Renderer* r, const blitz::GameState& state) {
     drawText(r, 120, 646, 2, "A / SPACE: PLAY MATCH   Y / D-PAD: TOGGLE BOSS SCOUT   TAB / BACK: DRAFT", 226, 232, 240);
 }
 
+void renderRelicDraftScreen(SDL_Renderer* r, const blitz::GameState& state) {
+    SDL_SetRenderDrawColor(r, 15, 23, 42, 255);
+    SDL_RenderClear(r);
+
+    drawText(r, 270, 38, 4, "BETWEEN-MATCH RELIC DRAFT", 250, 204, 21);
+    char subBuf[64];
+    std::snprintf(subBuf, sizeof(subBuf), "ROUND %d CLEARED - PICK 1 OF %d RELICS",
+                  state.tournament.wins, state.relicChoiceCount);
+    drawText(r, 340, 88, 2, subBuf, 56, 189, 248);
+
+    const int count = state.relicChoiceCount;
+    const int cardW = 340;
+    const int cardH = 360;
+    const int gap = 36;
+    const int totalW = count * cardW + (count > 1 ? (count - 1) * gap : 0);
+    const int startX = (1280 - totalW) / 2;
+    const int cardY = 148;
+
+    for (int i = 0; i < count; ++i) {
+        const auto relicId = state.relicChoices[static_cast<size_t>(i)];
+        const auto& spec = blitz::getRelicSpec(relicId);
+        const bool selected = (state.selectedRelicChoice == i);
+        const int cx = startX + i * (cardW + gap);
+
+        SDL_Rect card{cx, cardY, cardW, cardH};
+        SDL_SetRenderDrawColor(r, selected ? 30 : 20, selected ? 41 : 28, selected ? 59 : 45, 255);
+        SDL_RenderFillRect(r, &card);
+
+        if (selected) {
+            SDL_SetRenderDrawColor(r, spec.r, spec.g, spec.b, 255);
+            SDL_Rect b1{cx - 3, cardY - 3, cardW + 6, cardH + 6};
+            SDL_RenderDrawRect(r, &b1);
+            SDL_Rect b2{cx - 2, cardY - 2, cardW + 4, cardH + 4};
+            SDL_RenderDrawRect(r, &b2);
+        } else {
+            SDL_SetRenderDrawColor(r, 51, 65, 85, 255);
+            SDL_RenderDrawRect(r, &card);
+        }
+
+        SDL_Rect emblem{cx + 22, cardY + 22, 42, 42};
+        SDL_SetRenderDrawColor(r, spec.r, spec.g, spec.b, 255);
+        SDL_RenderFillRect(r, &emblem);
+
+        drawText(r, cx + 78, cardY + 26, 2, spec.shortTag, 148, 163, 184);
+        drawText(r, cx + 22, cardY + 84, 2, spec.name, spec.r, spec.g, spec.b);
+
+        SDL_Rect descBox{cx + 18, cardY + 132, cardW - 36, 116};
+        SDL_SetRenderDrawColor(r, 15, 23, 42, 255);
+        SDL_RenderFillRect(r, &descBox);
+        drawText(r, cx + 28, cardY + 152, 2, spec.descLine1, 226, 232, 240);
+        drawText(r, cx + 28, cardY + 188, 2, spec.descLine2, 203, 213, 225);
+
+        const int duoIdx = blitz::findDuoPartner(state, relicId);
+        if (duoIdx >= 0) {
+            const auto& duo = blitz::getDuoRelicSpec(static_cast<blitz::DuoRelicId>(duoIdx));
+            SDL_Rect duoBox{cx + 18, cardY + 264, cardW - 36, 72};
+            SDL_SetRenderDrawColor(r, 120, 53, 15, 255);
+            SDL_RenderFillRect(r, &duoBox);
+            SDL_SetRenderDrawColor(r, 250, 204, 21, 255);
+            SDL_RenderDrawRect(r, &duoBox);
+            drawText(r, cx + 28, cardY + 276, 2, "UNLOCKS DUO RELIC!", 250, 204, 21);
+            drawText(r, cx + 28, cardY + 306, 2, duo.name, duo.r, duo.g, duo.b);
+        }
+    }
+
+    char ownedBuf[96];
+    std::snprintf(ownedBuf, sizeof(ownedBuf), "OWNED RELICS: %d/6   DUO SYNERGIES: %d/3",
+                  blitz::countOwnedRelics(state), blitz::countOwnedDuos(state));
+    drawText(r, 340, 548, 2, ownedBuf, 203, 213, 225);
+    drawText(r, 280, 616, 2, "D-PAD / STICK: PICK    A / SPACE: EQUIP RELIC", 226, 232, 240);
+}
+
 void renderField(SDL_Renderer* r, const blitz::GameState& state) {
     int shakeX = 0;
     int shakeY = 0;
@@ -380,6 +452,27 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
     SDL_SetRenderDrawColor(r, 250, 204, 21, 255);
     SDL_RenderDrawLine(r, fdX, static_cast<int>(blitz::kFieldTopY) + shakeY,
                        fdX, static_cast<int>(blitz::kFieldBottomY) + shakeY);
+
+    if (blitz::hasRelic(state, blitz::RelicId::GiantGoalposts)) {
+        const int ggX = static_cast<int>(blitz::yardToX(90.0f)) + shakeX;
+        SDL_SetRenderDrawColor(r, 250, 204, 21, 255);
+        SDL_RenderDrawLine(r, ggX - 1, static_cast<int>(blitz::kFieldTopY) + shakeY,
+                           ggX - 1, static_cast<int>(blitz::kFieldBottomY) + shakeY);
+        SDL_RenderDrawLine(r, ggX + 1, static_cast<int>(blitz::kFieldTopY) + shakeY,
+                           ggX + 1, static_cast<int>(blitz::kFieldBottomY) + shakeY);
+    }
+
+    if (blitz::hasRelic(state, blitz::RelicId::BumperWalls)) {
+        SDL_SetRenderDrawColor(r, 74, 222, 128, 255);
+        SDL_Rect topRail{static_cast<int>(blitz::kFieldLeftX) + shakeX,
+                         static_cast<int>(blitz::kFieldTopY) + shakeY - 3,
+                         static_cast<int>(blitz::kFieldRightX - blitz::kFieldLeftX), 4};
+        SDL_Rect botRail{static_cast<int>(blitz::kFieldLeftX) + shakeX,
+                         static_cast<int>(blitz::kFieldBottomY) + shakeY,
+                         static_cast<int>(blitz::kFieldRightX - blitz::kFieldLeftX), 4};
+        SDL_RenderFillRect(r, &topRail);
+        SDL_RenderFillRect(r, &botRail);
+    }
 
     SDL_SetRenderDrawColor(r, 226, 232, 240, 255);
     SDL_RenderDrawRect(r, &field);
@@ -638,6 +731,8 @@ int main(int argc, char* argv[]) {
             renderDraftScreen(renderer, state);
         } else if (state.phase == blitz::GamePhase::Bracket) {
             renderBracketScreen(renderer, state);
+        } else if (state.phase == blitz::GamePhase::RelicDraft) {
+            renderRelicDraftScreen(renderer, state);
         } else {
             renderField(renderer, state);
         }

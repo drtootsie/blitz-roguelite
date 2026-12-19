@@ -152,7 +152,7 @@ int main() {
         // Score two TDs to reach kMatchTargetScore (14)
         tourney.scoreOffense = 7;
         blitz::finishPlay(tourney, blitz::PlayOutcome::Touchdown, 100.0f);
-        assert(tourney.scoreOffense == 14);
+        assert(tourney.scoreOffense >= blitz::kMatchTargetScore);
         assert(tourney.phase == blitz::GamePhase::PlayOver);
 
         // PlayOver -> MatchOver
@@ -160,12 +160,18 @@ int main() {
         assert(tourney.phase == blitz::GamePhase::MatchOver);
         assert(tourney.tournament.wins == r + 1);
 
-        // MatchOver -> next Bracket (or Draft if Champion)
+        // MatchOver -> RelicDraft (rounds 0..2) -> Bracket (or Draft if Champion)
         blitz::stepGame(tourney, confirm, 1.0f / 60.0f);
+        if (r < blitz::kTotalRounds - 1) {
+            assert(tourney.phase == blitz::GamePhase::RelicDraft);
+            assert(tourney.relicChoiceCount == 3);
+            blitz::stepGame(tourney, confirm, 1.0f / 60.0f);
+        }
     }
     assert(tourney.tournament.champion);
     assert(tourney.phase == blitz::GamePhase::Draft);
     assert(tourney.tournament.runSeed == 2);
+    assert(blitz::countOwnedRelics(tourney) == 3);
 
     // 10. Knockout elimination on defense reaching kMatchTargetScore
     blitz::confirmDraftAndStart(tourney, 2); // Seed 2 -> Iron Strikers (8)
@@ -179,6 +185,96 @@ int main() {
     assert(tourney.tournament.losses == 1);
     blitz::stepGame(tourney, confirm, 1.0f / 60.0f); // MatchOver -> Draft
     assert(tourney.phase == blitz::GamePhase::Draft);
+
+    // 11. Wave 3: Between-Match 1-of-3 Relic Draft navigation & uniqueness
+    blitz::GameState relicRun{};
+    blitz::confirmDraftAndStart(relicRun, 4);
+    relicRun.phase = blitz::GamePhase::MatchOver;
+    blitz::stepGame(relicRun, confirm, 1.0f / 60.0f);
+    assert(relicRun.phase == blitz::GamePhase::RelicDraft);
+    assert(relicRun.relicChoiceCount == 3);
+    assert(relicRun.relicChoices[0] != relicRun.relicChoices[1]);
+    assert(relicRun.relicChoices[1] != relicRun.relicChoices[2]);
+    assert(relicRun.relicChoices[0] != relicRun.relicChoices[2]);
+
+    blitz::stepGame(relicRun, navRight, 1.0f / 60.0f);
+    assert(relicRun.selectedRelicChoice == 1);
+    blitz::stepGame(relicRun, navLeft, 1.0f / 60.0f);
+    assert(relicRun.selectedRelicChoice == 0);
+    const blitz::RelicId pickedRelic = relicRun.relicChoices[0];
+    blitz::stepGame(relicRun, confirm, 1.0f / 60.0f);
+    assert(relicRun.phase == blitz::GamePhase::Bracket);
+    assert(blitz::hasRelic(relicRun, pickedRelic));
+    assert(blitz::countOwnedRelics(relicRun) == 1);
+
+    // 12. Wave 3: Duo / Synergy Relic unlocks
+    blitz::GameState duoState{};
+    blitz::confirmDraftAndStart(duoState, 0);
+    blitz::grantRelic(duoState, blitz::RelicId::ExplosiveTackles);
+    assert(blitz::countOwnedDuos(duoState) == 0);
+    assert(blitz::findDuoPartner(duoState, blitz::RelicId::MagneticBall) ==
+           static_cast<int>(blitz::DuoRelicId::ShockwaveBlitz));
+    blitz::grantRelic(duoState, blitz::RelicId::MagneticBall);
+    assert(blitz::hasDuoRelic(duoState, blitz::DuoRelicId::ShockwaveBlitz));
+    assert(duoState.lastUnlockedDuo == static_cast<int>(blitz::DuoRelicId::ShockwaveBlitz));
+
+    // 13. Wave 3: Relic & Duo gameplay effects
+    // 13a. Permanent On Fire keeps turbo at 100 while sprinting
+    blitz::GameState fireState{};
+    blitz::confirmDraftAndStart(fireState, 0);
+    blitz::grantRelic(fireState, blitz::RelicId::PermanentOnFire);
+    blitz::stepGame(fireState, confirm, 1.0f / 60.0f); // Bracket -> PreSnap
+    blitz::stepGame(fireState, confirm, 1.0f / 60.0f); // PreSnap -> LivePlay
+    blitz::InputState sprint{};
+    sprint.moveY = -1.0f;
+    sprint.turboHeld = true;
+    for (int i = 0; i < 20; ++i) {
+        blitz::stepGame(fireState, sprint, 1.0f / 60.0f);
+    }
+    assert(fireState.phase == blitz::GamePhase::LivePlay);
+    assert(std::abs(fireState.turboMeter - 100.0f) < 1e-4f);
+
+    // 13b. Teleport Pass + Warp Inferno Duo: instant completion + speed surge
+    blitz::grantRelic(fireState, blitz::RelicId::TeleportPass);
+    assert(blitz::hasDuoRelic(fireState, blitz::DuoRelicId::WarpInferno));
+    blitz::InputState passWr1{};
+    passWr1.actionXPressed = true;
+    blitz::stepGame(fireState, passWr1, 1.0f / 60.0f);
+    assert(!fireState.ball.inFlight);
+    assert(fireState.ball.carrierIndex == 1);
+    assert(fireState.controlledOffenseIndex == 1);
+    assert(fireState.warpInfernoTimer > 2.0f);
+
+    // 13c. Explosive Tackles + Shockwave Blitz: blasts defender on contact instead of tackling
+    blitz::GameState blastState{};
+    blitz::confirmDraftAndStart(blastState, 0);
+    blitz::grantRelic(blastState, blitz::RelicId::ExplosiveTackles);
+    blitz::grantRelic(blastState, blitz::RelicId::MagneticBall);
+    assert(blitz::hasDuoRelic(blastState, blitz::DuoRelicId::ShockwaveBlitz));
+    blitz::stepGame(blastState, confirm, 1.0f / 60.0f); // Bracket -> PreSnap
+    blitz::stepGame(blastState, confirm, 1.0f / 60.0f); // PreSnap -> LivePlay
+    blastState.defense[0].x = blastState.offense[0].x + 15.0f;
+    blastState.defense[0].y = blastState.offense[0].y;
+    const float preBlastDefX = blastState.defense[0].x;
+    blitz::stepGame(blastState, blitz::InputState{}, 1.0f / 60.0f);
+    assert(blastState.phase == blitz::GamePhase::LivePlay); // not tackled!
+    assert(blastState.explosiveTackleUsedThisPlay);
+    assert(blastState.defense[0].stunTimer > 1.0f);
+    assert(blastState.defense[0].x > preBlastDefX);
+
+    // 13d. Giant Goalposts + Bumper Walls (Pinball Fortress): 90-yd TD & 10 pts + wall bounce
+    blitz::GameState pinballState{};
+    blitz::confirmDraftAndStart(pinballState, 0);
+    blitz::grantRelic(pinballState, blitz::RelicId::GiantGoalposts);
+    blitz::grantRelic(pinballState, blitz::RelicId::BumperWalls);
+    assert(blitz::hasDuoRelic(pinballState, blitz::DuoRelicId::PinballFortress));
+    blitz::stepGame(pinballState, confirm, 1.0f / 60.0f); // Bracket -> PreSnap
+    blitz::stepGame(pinballState, confirm, 1.0f / 60.0f); // PreSnap -> LivePlay
+    pinballState.offense[0].x = blitz::yardToX(90.5f);
+    blitz::stepGame(pinballState, blitz::InputState{}, 1.0f / 60.0f);
+    assert(pinballState.phase == blitz::GamePhase::PlayOver);
+    assert(pinballState.lastOutcome == blitz::PlayOutcome::Touchdown);
+    assert(pinballState.scoreOffense == 10);
 
     return 0;
 }
