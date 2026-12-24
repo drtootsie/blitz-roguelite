@@ -1067,6 +1067,28 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
     }
 }
 
+void renderControllerDisconnectOverlay(SDL_Renderer* r, const blitz::GameState& state) {
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+    SDL_Rect dim{0, 0, 1280, 720};
+    SDL_SetRenderDrawColor(r, 2, 6, 23, 210);
+    SDL_RenderFillRect(r, &dim);
+
+    SDL_Rect modal{240, 240, 800, 220};
+    SDL_SetRenderDrawColor(r, 15, 23, 42, 250);
+    SDL_RenderFillRect(r, &modal);
+    SDL_SetRenderDrawColor(r, 250, 204, 21, 255);
+    SDL_RenderDrawRect(r, &modal);
+
+    drawText(r, 330, 278, 3, "CONTROLLER DISCONNECTED", 250, 204, 21);
+    if (state.controllerConnected) {
+        drawText(r, 330, 342, 2, "CONTROLLER RECONNECTED!", 74, 222, 128);
+        drawText(r, 330, 384, 2, "PRESS A TO RESUME MATCH", 226, 232, 240);
+    } else {
+        drawText(r, 290, 342, 2, "PLEASE RECONNECT GAMEPAD TO CONTINUE", 226, 232, 240);
+        drawText(r, 350, 384, 2, "OR PRESS B / K FOR KEYBOARD", 148, 163, 184);
+    }
+}
+
 void drawSettingsRows(SDL_Renderer* r, const blitz::GameState& state, int startX, int startY, int w, int activeRow) {
     char volBuf[48];
     char rumBuf[48];
@@ -1262,6 +1284,9 @@ int main(int argc, char* argv[]) {
     }
 
     blitz::GameState state{};
+    if (controller) {
+        blitz::onControllerConnected(state);
+    }
     std::string metaSavePath;
     std::string achievementsPath;
     if (char* prefPath = SDL_GetPrefPath("drtootsie", "blitz-roguelite")) {
@@ -1294,14 +1319,25 @@ int main(int argc, char* argv[]) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) running = false;
+            if (e.type == SDL_APP_WILLENTERBACKGROUND || e.type == SDL_APP_DIDENTERBACKGROUND ||
+                e.type == SDL_APP_TERMINATING) {
+                blitz::onAppSuspend(state, metaSavePath);
+            }
+            if (e.type == SDL_APP_WILLENTERFOREGROUND || e.type == SDL_APP_DIDENTERFOREGROUND) {
+                blitz::onAppResume(state);
+            }
             if (e.type == SDL_CONTROLLERDEVICEADDED && !controller && SDL_IsGameController(e.cdevice.which)) {
                 controller = SDL_GameControllerOpen(e.cdevice.which);
+                if (controller) {
+                    blitz::onControllerConnected(state);
+                }
             }
             if (e.type == SDL_CONTROLLERDEVICEREMOVED && controller) {
                 SDL_Joystick* joy = SDL_GameControllerGetJoystick(controller);
                 if (joy && SDL_JoystickInstanceID(joy) == e.cdevice.which) {
                     SDL_GameControllerClose(controller);
                     controller = nullptr;
+                    blitz::onControllerDisconnected(state);
                 }
             }
             if (e.type == SDL_KEYDOWN && !e.key.repeat) {
@@ -1406,7 +1442,6 @@ int main(int argc, char* argv[]) {
             blitz::saveAchievementsJsonToFile(state.achievementStore, achievementsPath);
             state.achievementStore.dirty = false;
         }
-
         if (state.phase == blitz::GamePhase::Paused) {
             renderPhaseScene(renderer, state, state.pausedFromPhase);
             renderPauseOverlay(renderer, state);
@@ -1414,6 +1449,9 @@ int main(int argc, char* argv[]) {
             renderPhaseScene(renderer, state, state.phase);
         }
         renderAchievementToast(renderer, state);
+        if (state.controllerDisconnectedPause) {
+            renderControllerDisconnectOverlay(renderer, state);
+        }
         SDL_RenderPresent(renderer);
     }
 

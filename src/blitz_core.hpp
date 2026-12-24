@@ -15,6 +15,39 @@ namespace blitz {
 inline constexpr float kScreenWidth = 1280.0f;
 inline constexpr float kScreenHeight = 720.0f;
 
+// 10-foot TV title-safe area (5% overscan margin on 1280x720 for Xbox XR-046)
+inline constexpr int kTvSafeMarginX = 64;
+inline constexpr int kTvSafeMarginY = 36;
+inline constexpr int kTvSafeLeft = kTvSafeMarginX;
+inline constexpr int kTvSafeRight = static_cast<int>(kScreenWidth) - kTvSafeMarginX;
+inline constexpr int kTvSafeTop = kTvSafeMarginY;
+inline constexpr int kTvSafeBottom = static_cast<int>(kScreenHeight) - kTvSafeMarginY;
+
+struct SafeRect {
+    int x = 0;
+    int y = 0;
+    int w = 0;
+    int h = 0;
+};
+
+inline bool isInsideSafeZone(int x, int y, int w, int h) {
+    if (w < 0 || h < 0) return false;
+    return x >= kTvSafeLeft &&
+           y >= kTvSafeTop &&
+           (x + w) <= kTvSafeRight &&
+           (y + h) <= kTvSafeBottom;
+}
+
+inline SafeRect clampToSafeZone(int x, int y, int w, int h) {
+    const int maxW = kTvSafeRight - kTvSafeLeft;
+    const int maxH = kTvSafeBottom - kTvSafeTop;
+    const int clampedW = std::clamp(w, 0, maxW);
+    const int clampedH = std::clamp(h, 0, maxH);
+    const int clampedX = std::clamp(x, kTvSafeLeft, kTvSafeRight - clampedW);
+    const int clampedY = std::clamp(y, kTvSafeTop, kTvSafeBottom - clampedH);
+    return SafeRect{clampedX, clampedY, clampedW, clampedH};
+}
+
 // Field geometry in logical 1280x720 coordinates
 inline constexpr float kFieldLeftX = 80.0f;
 inline constexpr float kFieldRightX = 1200.0f;
@@ -813,6 +846,13 @@ struct GameState {
     float playOverTotalElapsed = 0.0f;
     std::string calloutBanner{};
     float calloutTimer = 0.0f;
+
+    // Xbox XR/TCR Certification & UWP Lifecycle State
+    bool controllerConnected = false;
+    bool hadControllerEver = false;
+    bool controllerDisconnectedPause = false;
+    bool suspended = false;
+    uint64_t suspendCount = 0;
 
     // U1: Title / Pause / GameOver Menus + Audio & Rumble Event Queue
     GamePhase pausedFromPhase = GamePhase::PreSnap;
@@ -2047,9 +2087,51 @@ inline bool isPausablePhase(GamePhase phase) {
            phase == GamePhase::PlayOver;
 }
 
-inline void stepGame(GameState& state, const InputState& input, float dt) {
-    if (dt <= 0.0f) return;
+inline void onControllerConnected(GameState& state) {
+    state.controllerConnected = true;
+    state.hadControllerEver = true;
+}
+
+inline void onControllerDisconnected(GameState& state) {
+    state.controllerConnected = false;
+    if (state.hadControllerEver) {
+        state.controllerDisconnectedPause = true;
+    }
+}
+
+inline void onAppSuspend(GameState& state, const std::string& metaSavePath) {
+    state.suspended = true;
+    ++state.suspendCount;
+    if (!metaSavePath.empty()) {
+        if (saveMetaProfileToFile(state.meta, metaSavePath)) {
+            state.metaDirty = false;
+        }
+    }
+}
+
+inline void onAppResume(GameState& state) {
+    state.suspended = false;
+}
+
+inline void stepGame(GameState& state, const InputState& rawInput, float dt) {
+    if (!std::isfinite(dt) || dt <= 0.0f) return;
     if (dt > 0.05f) dt = 0.05f;
+    if (state.suspended) return;
+
+    InputState input = rawInput;
+    if (!std::isfinite(input.moveX)) input.moveX = 0.0f;
+    if (!std::isfinite(input.moveY)) input.moveY = 0.0f;
+    input.moveX = std::clamp(input.moveX, -1.0f, 1.0f);
+    input.moveY = std::clamp(input.moveY, -1.0f, 1.0f);
+
+    if (state.controllerDisconnectedPause) {
+        if (state.controllerConnected && input.actionAPressed) {
+            state.controllerDisconnectedPause = false;
+        } else if (!state.controllerConnected && input.actionBPressed) {
+            state.controllerDisconnectedPause = false;
+        }
+        return;
+    }
 
     if (state.phase == GamePhase::Title) {
         if (state.titleSettingsOpen) {
