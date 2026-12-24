@@ -8,6 +8,8 @@
 #include <sstream>
 #include <string>
 
+#include "achievements.hpp"
+
 namespace blitz {
 
 inline constexpr float kScreenWidth = 1280.0f;
@@ -757,6 +759,9 @@ struct GameState {
     float playOverTotalElapsed = 0.0f;
     std::string calloutBanner{};
     float calloutTimer = 0.0f;
+
+    // Achievements Step 1: JSON Save Store & Toast Banner
+    AchievementStore achievementStore{};
 };
 
 inline bool isCaptainUnlocked(const MetaProfile& meta, ArchetypeId id) {
@@ -1458,6 +1463,7 @@ inline void advanceTournamentAfterWin(GameState& state) {
     }
 
     t.champion = true;
+    recordFootballTournamentWin(state.achievementStore);
     const int bossBit = t.bossTeamId - kFirstBossTeam;
     if (bossBit >= 0 && bossBit < kBossTeamCount) {
         state.meta.defeatedBossMask |= static_cast<uint8_t>(1u << bossBit);
@@ -1640,6 +1646,7 @@ inline void recordOnFirePlaySuccess(GameState& state) {
         state.meta.onFireStreaks += 1;
         state.metaDirty = true;
         evaluateAchievements(state);
+        recordFootballOnFireStreak(state.achievementStore);
     }
 }
 
@@ -1841,6 +1848,7 @@ inline void finishPlay(GameState& state, PlayOutcome outcome, float spotYards) {
         state.scoreOffense += pts;
         state.screenShakeTimer = 0.35f;
         recordOnFirePlaySuccess(state);
+        recordFootballTouchdown(state.achievementStore);
         showCallout(state, "TOUCHDOWN!", 1.4f);
         return;
     }
@@ -1906,6 +1914,7 @@ inline void stepGame(GameState& state, const InputState& input, float dt) {
             state.calloutBanner.clear();
         }
     }
+    stepAchievementToasts(state.achievementStore, dt);
 
     if (input.backToDraftPressed && state.phase != GamePhase::Draft) {
         state.phase = GamePhase::Draft;
@@ -2040,6 +2049,7 @@ inline void stepGame(GameState& state, const InputState& input, float dt) {
                     state.meta.lateHits += 1;
                     state.metaDirty = true;
                     evaluateAchievements(state);
+                    recordFootballLateHit(state.achievementStore);
                 }
             }
         }
@@ -2489,6 +2499,7 @@ inline void stepGame(GameState& state, const InputState& input, float dt) {
                 state.hurdleBonusAwarded = true;
                 state.turboMeter = std::min(100.0f, state.turboMeter + 8.0f);
                 showCallout(state, "CLEAN HURDLE! +TURBO");
+                recordFootballHurdle(state.achievementStore);
             }
 
             if (state.stiffArmTimer > 0.0f && tackleDist <= opp.tackleRadius + 12.0f) {
