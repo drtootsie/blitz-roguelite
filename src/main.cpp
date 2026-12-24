@@ -837,6 +837,40 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
         SDL_RenderFillRect(r, &pr);
     }
 
+    // Pre-snap route preview lines
+    if (state.phase == blitz::GamePhase::PreSnap) {
+        const auto& playSpec = blitz::getPlayCallSpec(state.selectedPlay);
+        SDL_SetRenderDrawColor(r, playSpec.r, playSpec.g, playSpec.b, 200);
+        for (size_t i = 1; i < state.offense.size(); ++i) {
+            const int sx = static_cast<int>(state.offense[i].x) + shakeX;
+            const int sy = static_cast<int>(state.offense[i].y) + shakeY;
+            int mx = sx + 80;
+            int my = sy;
+            int ex = sx + 170;
+            int ey = sy;
+            if (state.selectedPlay == blitz::PlayCallId::DaBomb) {
+                if (i == 1) { ey = sy + 68; }
+                else if (i == 2) { ey = sy - 58; }
+                else if (i == 3) { ey = sy + 32; }
+                else { mx = sx + 30; my = sy + 42; ex = sx + 110; ey = sy + 52; }
+            } else if (state.selectedPlay == blitz::PlayCallId::HailMary) {
+                ex = sx + 210;
+                const int midYi = static_cast<int>((blitz::kFieldTopY + blitz::kFieldBottomY) * 0.5f) + shakeY;
+                ey = sy + (midYi - sy) / 4;
+            } else if (state.selectedPlay == blitz::PlayCallId::QBSweep) {
+                if (i == 3 || i == 4) { mx = sx + 55; my = sy - 48; ex = sx + 150; ey = sy - 40; }
+                else { ey = sy + ((i == 1) ? -24 : 24); }
+            } else if (state.selectedPlay == blitz::PlayCallId::BlitzPackage) {
+                if (i == 1) { mx = sx + 45; my = sy + 40; ex = sx + 135; ey = sy + 72; }
+                else if (i == 2) { mx = sx + 45; my = sy - 40; ex = sx + 135; ey = sy - 72; }
+                else if (i == 3) { ex = sx + 140; ey = sy + 48; }
+                else { ex = sx + 110; ey = sy + 56; }
+            }
+            SDL_RenderDrawLine(r, sx, sy, mx, my);
+            SDL_RenderDrawLine(r, mx, my, ex, ey);
+        }
+    }
+
     // Offense players (5v5)
     const float losXf = blitz::yardToX(state.lineOfScrimmageYards);
     const bool showPassPrompts = (state.phase == blitz::GamePhase::LivePlay &&
@@ -958,7 +992,18 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
     hx += (barW - 20) + 18;
 
     if (hx + 280 <= safe.x + safe.w) {
-        drawText(r, hx, hudBottom, 1, "X:STIFF B:SPIN/WALL LB:HURDLE A:DIVE", 148, 163, 184);
+        const auto& activePlay = blitz::getPlayCallSpec(state.selectedPlay);
+        char playHud[64];
+        const bool canAudible = (state.phase == blitz::GamePhase::LivePlay &&
+                                 !state.audibleUsedThisPlay &&
+                                 !state.ball.inFlight && state.ball.carrierIndex == 0 &&
+                                 state.offense[0].x < losXf);
+        if (canAudible) {
+            std::snprintf(playHud, sizeof(playHud), "PLAY:%s [R:AUDIBLE]", activePlay.name);
+        } else {
+            std::snprintf(playHud, sizeof(playHud), "PLAY:%s", activePlay.name);
+        }
+        drawText(r, hx, hudBottom, 1, playHud, activePlay.r, activePlay.g, activePlay.b);
     }
 
     // Center Banners
@@ -974,10 +1019,30 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
         drawText(r, 330, 368, 2, chaos.desc, 226, 232, 240);
         drawText(r, 360, 412, 2, "PRESS A / SPACE TO KICK OFF", 74, 222, 128);
     } else if (state.phase == blitz::GamePhase::PreSnap) {
-        SDL_Rect banner{350, 320, 580, 64};
-        SDL_SetRenderDrawColor(r, 15, 23, 42, 220);
-        SDL_RenderFillRect(r, &banner);
-        drawText(r, 388, 344, 2, "PRESS A / SPACE TO SNAP BALL", 250, 204, 21);
+        const auto& activePlay = blitz::getPlayCallSpec(state.selectedPlay);
+        SDL_Rect panel{180, 452, 920, 176};
+        SDL_SetRenderDrawColor(r, 15, 23, 42, 232);
+        SDL_RenderFillRect(r, &panel);
+        SDL_SetRenderDrawColor(r, activePlay.r, activePlay.g, activePlay.b, 255);
+        SDL_RenderDrawRect(r, &panel);
+        drawText(r, 204, 464, 2, "ARCADE PLAYBOOK (X/Y/B/LB OR LEFT/RIGHT)", 226, 232, 240);
+
+        for (size_t i = 0; i < blitz::kPlayCalls.size(); ++i) {
+            const auto& pc = blitz::kPlayCalls[i];
+            const bool selected = (pc.id == state.selectedPlay);
+            SDL_Rect btn{204 + static_cast<int>(i) * 222, 496, 208, 66};
+            SDL_SetRenderDrawColor(r, selected ? 30 : 15, selected ? 41 : 23, selected ? 59 : 42, 245);
+            SDL_RenderFillRect(r, &btn);
+            SDL_SetRenderDrawColor(r, selected ? pc.r : 71, selected ? pc.g : 85, selected ? pc.b : 105, 255);
+            SDL_RenderDrawRect(r, &btn);
+            char btnTitle[40];
+            std::snprintf(btnTitle, sizeof(btnTitle), "[%s] %s", pc.buttonHint, pc.name);
+            drawText(r, btn.x + 10, btn.y + 12, 1, btnTitle,
+                     selected ? pc.r : 203, selected ? pc.g : 213, selected ? pc.b : 225);
+            drawText(r, btn.x + 10, btn.y + 38, 1, pc.desc, 148, 163, 184);
+        }
+
+        drawText(r, 388, 584, 2, "PRESS A / SPACE TO SNAP BALL", 250, 204, 21);
     } else if (state.phase == blitz::GamePhase::PlayOver) {
         const char* msg = "PLAY OVER";
         uint8_t mr = 248, mg = 250, mb = 252;
@@ -1352,6 +1417,7 @@ int main(int argc, char* argv[]) {
                     case SDLK_k: case SDLK_2: input.actionBPressed = true; break;
                     case SDLK_l: case SDLK_e: input.actionYPressed = true; break;
                     case SDLK_q: case SDLK_f: input.actionLBPressed = true; break;
+                    case SDLK_r: input.audiblePressed = true; break;
                     case SDLK_TAB: input.backToDraftPressed = true; break;
                     default: break;
                 }
@@ -1367,6 +1433,8 @@ int main(int argc, char* argv[]) {
                     case SDL_CONTROLLER_BUTTON_B: input.actionBPressed = true; break;
                     case SDL_CONTROLLER_BUTTON_Y: input.actionYPressed = true; break;
                     case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: input.actionLBPressed = true; break;
+                    case SDL_CONTROLLER_BUTTON_RIGHTSTICK:
+                    case SDL_CONTROLLER_BUTTON_LEFTSTICK: input.audiblePressed = true; break;
                     case SDL_CONTROLLER_BUTTON_BACK: input.backToDraftPressed = true; break;
                     case SDL_CONTROLLER_BUTTON_START: input.pausePressed = true; break;
                     default: break;

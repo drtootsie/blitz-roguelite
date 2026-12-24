@@ -679,15 +679,73 @@ enum class PlayOutcome : uint8_t {
     FumbleTurnover
 };
 
+enum class PlayCallId : uint8_t {
+    DaBomb = 0,
+    HailMary = 1,
+    QBSweep = 2,
+    BlitzPackage = 3,
+    Count = 4
+};
+
+struct PlayCallSpec {
+    PlayCallId id;
+    const char* name;
+    const char* buttonHint;
+    const char* desc;
+    uint8_t r;
+    uint8_t g;
+    uint8_t b;
+};
+
+inline constexpr std::array<PlayCallSpec, 4> kPlayCalls{{
+    {
+        PlayCallId::DaBomb,
+        "DA BOMB",
+        "X",
+        "DEEP POST +12 PCT PASS SPD",
+        56, 189, 248
+    },
+    {
+        PlayCallId::HailMary,
+        "HAIL MARY",
+        "Y",
+        "ALL-GO STREAKS +15 PCT CATCH",
+        250, 204, 21
+    },
+    {
+        PlayCallId::QBSweep,
+        "QB SWEEP",
+        "B",
+        "OUTSIDE SPRINT +12 PCT QB SPD",
+        74, 222, 128
+    },
+    {
+        PlayCallId::BlitzPackage,
+        "BLITZ PACKAGE",
+        "LB",
+        "HOT SLANTS VS ALL-OUT BLITZ",
+        244, 63, 94
+    }
+}};
+
+inline const PlayCallSpec& getPlayCallSpec(PlayCallId id) {
+    const auto idx = static_cast<size_t>(id);
+    if (idx >= kPlayCalls.size()) {
+        return kPlayCalls[0];
+    }
+    return kPlayCalls[idx];
+}
+
 struct InputState {
     float moveX = 0.0f;
     float moveY = 0.0f;
     bool turboHeld = false;
     bool actionAPressed = false;  // Draft confirm / Snap / Pass downfield / Dive & Diving Catch
-    bool actionXPressed = false;  // Pass WR1 / Stiff-Arm / Diving Catch / Locker Room
-    bool actionBPressed = false;  // Pass WR2 / Wall-Juke or Spin Move / Back
-    bool actionYPressed = false;  // Signature ability / Achievements
-    bool actionLBPressed = false; // Pass TE3 / Hurdle
+    bool actionXPressed = false;  // Pass WR1 / Stiff-Arm / Diving Catch / Locker Room / Da Bomb
+    bool actionBPressed = false;  // Pass WR2 / Wall-Juke or Spin Move / Back / QB Sweep
+    bool actionYPressed = false;  // Signature ability / Achievements / Hail Mary
+    bool actionLBPressed = false; // Pass TE3 / Hurdle / Blitz Package
+    bool audiblePressed = false;  // Live-play audible behind LOS (R / L3 / R3)
     bool navLeftPressed = false;
     bool navRightPressed = false;
     bool navUpPressed = false;
@@ -846,6 +904,10 @@ struct GameState {
     float playOverTotalElapsed = 0.0f;
     std::string calloutBanner{};
     float calloutTimer = 0.0f;
+
+    // Arcade Playbook & Audibles
+    PlayCallId selectedPlay = PlayCallId::DaBomb;
+    bool audibleUsedThisPlay = false;
 
     // Xbox XR/TCR Certification & UWP Lifecycle State
     bool controllerConnected = false;
@@ -1402,31 +1464,83 @@ inline void resetStreetMoveState(GameState& state) {
     for (auto& def : state.defense) def.z = 0.0f;
 }
 
-inline void setupPreSnapFormation(GameState& state) {
-    state.phase = GamePhase::PreSnap;
-    state.playElapsed = 0.0f;
-    state.controlledOffenseIndex = 0;
-    state.explosiveTackleUsedThisPlay = false;
-    state.warpInfernoTimer = 0.0f;
-    state.lateHitsThisPlay = 0;
-    state.playOverTotalElapsed = 0.0f;
-    resetStreetMoveState(state);
+inline void applyPlayFormation(GameState& state) {
     const float losX = yardToX(state.lineOfScrimmageYards);
     const float midY = (kFieldTopY + kFieldBottomY) * 0.5f;
 
-    // 5v5 Offense: 0 = Captain/QB, 1 = WR1 (top), 2 = WR2 (bottom), 3 = TE/Slot, 4 = RB
-    state.offense[0] = PlayerEntity{clampFieldX(losX - 48.0f), midY, 0.0f, 0.0f, 17.0f, 0.0f, true, true, 0, 0.0f};
-    state.offense[1] = PlayerEntity{clampFieldX(losX - 14.0f), midY - 140.0f, 0.0f, 0.0f, 15.0f, 0.0f, true, false, 1, 0.0f};
-    state.offense[2] = PlayerEntity{clampFieldX(losX - 14.0f), midY + 140.0f, 0.0f, 0.0f, 15.0f, 0.0f, true, false, 2, 0.0f};
-    state.offense[3] = PlayerEntity{clampFieldX(losX - 18.0f), midY - 68.0f, 0.0f, 0.0f, 16.0f, 0.0f, true, false, 3, 0.0f};
-    state.offense[4] = PlayerEntity{clampFieldX(losX - 32.0f), midY + 68.0f, 0.0f, 0.0f, 16.0f, 0.0f, true, false, 4, 0.0f};
+    // Base 5v5 Offense: 0 = Captain/QB, 1 = WR1 (top), 2 = WR2 (bottom), 3 = TE/Slot, 4 = RB
+    float qbX = losX - 48.0f;
+    float qbY = midY;
+    float wr1X = losX - 14.0f;
+    float wr1Y = midY - 140.0f;
+    float wr2X = losX - 14.0f;
+    float wr2Y = midY + 140.0f;
+    float teX = losX - 18.0f;
+    float teY = midY - 68.0f;
+    float rbX = losX - 32.0f;
+    float rbY = midY + 68.0f;
 
-    // 5v5 Defense: 0 = Rush LB, 1 = CB1, 2 = CB2, 3 = Free Safety, 4 = Strong LB
-    state.defense[0] = PlayerEntity{clampFieldX(losX + 42.0f), midY, 0.0f, 0.0f, 17.0f, 0.0f, false, false, 0, 0.0f};
-    state.defense[1] = PlayerEntity{clampFieldX(losX + 68.0f), midY - 135.0f, 0.0f, 0.0f, 16.0f, 0.0f, false, false, 1, 0.0f};
-    state.defense[2] = PlayerEntity{clampFieldX(losX + 68.0f), midY + 135.0f, 0.0f, 0.0f, 16.0f, 0.0f, false, false, 2, 0.0f};
-    state.defense[3] = PlayerEntity{clampFieldX(losX + 125.0f), midY - 58.0f, 0.0f, 0.0f, 16.0f, 0.0f, false, false, 3, 0.0f};
-    state.defense[4] = PlayerEntity{clampFieldX(losX + 58.0f), midY + 68.0f, 0.0f, 0.0f, 17.0f, 0.0f, false, false, 4, 0.0f};
+    // Base 5v5 Defense: 0 = Rush LB, 1 = CB1, 2 = CB2, 3 = Free Safety, 4 = Strong LB
+    float def0X = losX + 42.0f;
+    float def0Y = midY;
+    float def1X = losX + 68.0f;
+    float def1Y = midY - 135.0f;
+    float def2X = losX + 68.0f;
+    float def2Y = midY + 135.0f;
+    float def3X = losX + 125.0f;
+    float def3Y = midY - 58.0f;
+    float def4X = losX + 58.0f;
+    float def4Y = midY + 68.0f;
+
+    switch (state.selectedPlay) {
+        case PlayCallId::DaBomb:
+            qbX = losX - 54.0f;
+            wr1Y = midY - 155.0f;
+            wr2Y = midY + 155.0f;
+            break;
+        case PlayCallId::HailMary:
+            qbX = losX - 58.0f;
+            wr1Y = midY - 165.0f;
+            teX = losX - 16.0f;
+            teY = midY - 108.0f;
+            rbX = losX - 16.0f;
+            rbY = midY + 108.0f;
+            wr2Y = midY + 165.0f;
+            def3X = losX + 148.0f;
+            break;
+        case PlayCallId::QBSweep:
+            qbX = losX - 42.0f;
+            qbY = midY - 22.0f;
+            teX = losX - 24.0f;
+            teY = midY - 88.0f;
+            rbX = losX - 30.0f;
+            rbY = midY - 48.0f;
+            break;
+        case PlayCallId::BlitzPackage:
+            qbX = losX - 44.0f;
+            teY = midY - 52.0f;
+            rbY = midY + 52.0f;
+            def0X = losX + 32.0f;
+            def3X = losX + 78.0f;
+            def3Y = midY - 28.0f;
+            def4X = losX + 36.0f;
+            def4Y = midY + 38.0f;
+            break;
+        default:
+            break;
+    }
+
+    state.offense[0] = PlayerEntity{clampFieldX(qbX), clampFieldY(qbY), 0.0f, 0.0f, 17.0f, 0.0f, true, true, 0, 0.0f};
+    state.offense[1] = PlayerEntity{clampFieldX(wr1X), clampFieldY(wr1Y), 0.0f, 0.0f, 15.0f, 0.0f, true, false, 1, 0.0f};
+    state.offense[2] = PlayerEntity{clampFieldX(wr2X), clampFieldY(wr2Y), 0.0f, 0.0f, 15.0f, 0.0f, true, false, 2, 0.0f};
+    state.offense[3] = PlayerEntity{clampFieldX(teX), clampFieldY(teY), 0.0f, 0.0f, 16.0f, 0.0f, true, false, 3, 0.0f};
+    state.offense[4] = PlayerEntity{clampFieldX(rbX), clampFieldY(rbY), 0.0f, 0.0f, 16.0f, 0.0f, true, false, 4, 0.0f};
+
+    state.defense[0] = PlayerEntity{clampFieldX(def0X), clampFieldY(def0Y), 0.0f, 0.0f, 17.0f, 0.0f, false, false, 0, 0.0f};
+    state.defense[1] = PlayerEntity{clampFieldX(def1X), clampFieldY(def1Y), 0.0f, 0.0f, 16.0f, 0.0f, false, false, 1, 0.0f};
+    state.defense[2] = PlayerEntity{clampFieldX(def2X), clampFieldY(def2Y), 0.0f, 0.0f, 16.0f, 0.0f, false, false, 2, 0.0f};
+    state.defense[3] = PlayerEntity{clampFieldX(def3X), clampFieldY(def3Y), 0.0f, 0.0f, 16.0f, 0.0f, false, false, 3, 0.0f};
+    state.defense[4] = PlayerEntity{clampFieldX(def4X), clampFieldY(def4Y), 0.0f, 0.0f, 17.0f, 0.0f, false, false, 4, 0.0f};
 
     state.ball.carrierIndex = 0;
     state.ball.targetReceiver = -1;
@@ -1436,6 +1550,55 @@ inline void setupPreSnapFormation(GameState& state) {
     state.ball.y = state.offense[0].y;
     state.ball.vx = 0.0f;
     state.ball.vy = 0.0f;
+}
+
+inline void selectPlayCall(GameState& state, PlayCallId play) {
+    if (static_cast<size_t>(play) >= static_cast<size_t>(PlayCallId::Count)) {
+        return;
+    }
+    state.selectedPlay = play;
+    if (state.phase == GamePhase::PreSnap) {
+        applyPlayFormation(state);
+    }
+    emitSfx(state, SfxId::MenuMove);
+}
+
+inline void cyclePlayCall(GameState& state, int delta) {
+    const int count = static_cast<int>(PlayCallId::Count);
+    const int step = (delta >= 0) ? 1 : -1;
+    int idx = (static_cast<int>(state.selectedPlay) + step) % count;
+    if (idx < 0) idx += count;
+    selectPlayCall(state, static_cast<PlayCallId>(idx));
+}
+
+inline bool triggerAudible(GameState& state) {
+    if (state.phase != GamePhase::LivePlay || state.audibleUsedThisPlay ||
+        state.ball.inFlight || state.ball.carrierIndex != 0 ||
+        state.offense[0].x >= yardToX(state.lineOfScrimmageYards)) {
+        return false;
+    }
+    const int count = static_cast<int>(PlayCallId::Count);
+    const int nextIdx = (static_cast<int>(state.selectedPlay) + 1) % count;
+    state.selectedPlay = static_cast<PlayCallId>(nextIdx);
+    state.audibleUsedThisPlay = true;
+    const auto& playSpec = getPlayCallSpec(state.selectedPlay);
+    std::string msg = std::string("AUDIBLE: ") + playSpec.name + "!";
+    showCallout(state, msg.c_str(), 1.2f);
+    emitSfx(state, SfxId::MenuConfirm);
+    return true;
+}
+
+inline void setupPreSnapFormation(GameState& state) {
+    state.phase = GamePhase::PreSnap;
+    state.playElapsed = 0.0f;
+    state.controlledOffenseIndex = 0;
+    state.explosiveTackleUsedThisPlay = false;
+    state.warpInfernoTimer = 0.0f;
+    state.lateHitsThisPlay = 0;
+    state.playOverTotalElapsed = 0.0f;
+    state.audibleUsedThisPlay = false;
+    resetStreetMoveState(state);
+    applyPlayFormation(state);
 }
 
 inline void startNewDrive(GameState& state, float startYards = 20.0f) {
@@ -1744,6 +1907,9 @@ inline bool throwPassToReceiver(GameState& state, int receiverIndex) {
     }
     if (hasCurse(state, CurseId::BloodPact)) {
         passSpeed *= 1.30f;
+    }
+    if (state.selectedPlay == PlayCallId::DaBomb) {
+        passSpeed *= 1.12f;
     }
     if (isHalftimeChaosActive(state, HalftimeChaosId::LowGravity)) {
         passSpeed *= 0.82f;
@@ -2355,6 +2521,19 @@ inline void stepGame(GameState& state, const InputState& rawInput, float dt) {
     }
 
     if (state.phase == GamePhase::PreSnap) {
+        if (input.actionXPressed) {
+            selectPlayCall(state, PlayCallId::DaBomb);
+        } else if (input.actionYPressed) {
+            selectPlayCall(state, PlayCallId::HailMary);
+        } else if (input.actionBPressed) {
+            selectPlayCall(state, PlayCallId::QBSweep);
+        } else if (input.actionLBPressed) {
+            selectPlayCall(state, PlayCallId::BlitzPackage);
+        } else if (input.navLeftPressed) {
+            cyclePlayCall(state, -1);
+        } else if (input.navRightPressed || input.audiblePressed) {
+            cyclePlayCall(state, +1);
+        }
         if (input.actionAPressed) {
             state.phase = GamePhase::LivePlay;
             state.playElapsed = 0.0f;
@@ -2542,6 +2721,9 @@ inline void stepGame(GameState& state, const InputState& rawInput, float dt) {
     if (input.actionYPressed) {
         activateSignature(state);
     }
+    if (input.audiblePressed) {
+        triggerAudible(state);
+    }
 
     // Passing controls behind LOS, Diving Catch when ball in flight, or Street Runner moves
     const float losX = yardToX(state.lineOfScrimmageYards);
@@ -2633,6 +2815,9 @@ inline void stepGame(GameState& state, const InputState& rawInput, float dt) {
     if (state.hurdleTimer > 0.0f) {
         moveSpeed *= 1.18f;
     }
+    if (state.selectedPlay == PlayCallId::QBSweep && state.ball.carrierIndex == 0) {
+        moveSpeed *= 1.12f;
+    }
     if (state.signatureActiveTimer > 0.0f) {
         if (state.selectedArchetype == ArchetypeId::Speedster ||
             state.selectedArchetype == ArchetypeId::BlitzViper) {
@@ -2689,12 +2874,16 @@ inline void stepGame(GameState& state, const InputState& rawInput, float dt) {
 
     // AI route running for non-controlled receivers (plus diving catch lunge)
     float wrSpeed = 275.0f;
+    if (state.selectedPlay == PlayCallId::HailMary) {
+        wrSpeed *= 1.18f;
+    }
     if (state.selectedArchetype == ArchetypeId::Playmaker && state.signatureActiveTimer > 0.0f) {
         wrSpeed *= 1.25f;
     }
     if (isHalftimeChaosActive(state, HalftimeChaosId::LowGravity)) {
         wrSpeed *= 1.15f;
     }
+    const float midY = (kFieldTopY + kFieldBottomY) * 0.5f;
     for (int i = 1; i < static_cast<int>(state.offense.size()); ++i) {
         auto& wr = state.offense[i];
         if (state.divingCatchActive && i == state.controlledOffenseIndex && state.diveTimer > 0.0f) {
@@ -2708,15 +2897,51 @@ inline void stepGame(GameState& state, const InputState& rawInput, float dt) {
         if (i == state.controlledOffenseIndex) continue;
         float dirX = 1.0f;
         float dirY = 0.0f;
-        if (i == 1) {
-            dirY = (state.playElapsed > 1.1f) ? 0.35f : -0.15f;
-        } else if (i == 2) {
-            dirY = (state.playElapsed > 1.1f) ? -0.35f : 0.15f;
-        } else if (i == 3) {
-            dirY = (state.playElapsed > 0.9f) ? 0.25f : -0.08f;
-        } else {
-            dirX = (state.playElapsed > 0.45f) ? 0.90f : 0.35f;
-            dirY = (state.playElapsed > 0.45f) ? 0.30f : 0.55f;
+        if (state.selectedPlay == PlayCallId::DaBomb) {
+            if (i == 1) {
+                // Deep post toward middle
+                dirY = (state.playElapsed > 0.65f) ? 0.45f : -0.05f;
+            } else if (i == 2) {
+                // Deep corner/streak
+                dirY = (state.playElapsed > 0.85f) ? -0.35f : 0.05f;
+            } else if (i == 3) {
+                // Deep seam
+                dirY = (state.playElapsed > 0.70f) ? 0.20f : -0.08f;
+            } else {
+                // RB check-down / protection
+                dirX = (state.playElapsed > 0.55f) ? 0.85f : 0.25f;
+                dirY = (state.playElapsed > 0.55f) ? 0.25f : 0.45f;
+            }
+        } else if (state.selectedPlay == PlayCallId::HailMary) {
+            // All-go deep streaks converging slightly toward center of endzone
+            const float toMid = (midY - wr.y) * 0.0018f;
+            dirX = 1.0f;
+            dirY = std::clamp(toMid, -0.25f, 0.25f);
+        } else if (state.selectedPlay == PlayCallId::QBSweep) {
+            if (i == 3 || i == 4) {
+                // TE & RB sweep top-right to lead-block
+                dirX = 0.82f;
+                dirY = (state.playElapsed < 0.50f) ? -0.55f : 0.05f;
+            } else {
+                // WRs run clear-out streaks
+                dirX = 1.0f;
+                dirY = (i == 1) ? -0.15f : 0.15f;
+            }
+        } else if (state.selectedPlay == PlayCallId::BlitzPackage) {
+            // Quick hot slants across the middle
+            if (i == 1) {
+                dirX = 0.85f;
+                dirY = (state.playElapsed < 0.85f) ? 0.55f : 0.10f;
+            } else if (i == 2) {
+                dirX = 0.85f;
+                dirY = (state.playElapsed < 0.85f) ? -0.55f : -0.10f;
+            } else if (i == 3) {
+                dirX = 0.88f;
+                dirY = 0.35f;
+            } else {
+                dirX = 0.78f;
+                dirY = 0.50f;
+            }
         }
         const float n = std::hypot(dirX, dirY);
         dirX /= n;
@@ -2765,6 +2990,9 @@ inline void stepGame(GameState& state, const InputState& rawInput, float dt) {
         }
 
         float catchRadius = spec.catchRadius;
+        if (state.selectedPlay == PlayCallId::HailMary) {
+            catchRadius *= 1.15f;
+        }
         if (state.selectedArchetype == ArchetypeId::Playmaker && state.signatureActiveTimer > 0.0f) {
             catchRadius *= 1.35f;
         }
@@ -2842,14 +3070,19 @@ inline void stepGame(GameState& state, const InputState& rawInput, float dt) {
 
         float tx = state.ball.x;
         float ty = state.ball.y;
-        // If ball is still with QB and i > 0, cover assigned WR until QB crosses LOS
-        if (!state.ball.inFlight && state.ball.carrierIndex == 0 && i > 0 &&
+        const bool isBlitzPlay = (state.selectedPlay == PlayCallId::BlitzPackage);
+        const bool blitzRusher = (isBlitzPlay && (i == 0 || i == 3 || i == 4));
+        // If ball is still with QB and i > 0, cover assigned WR until QB crosses LOS (unless blitzing)
+        if (!blitzRusher && !state.ball.inFlight && state.ball.carrierIndex == 0 && i > 0 &&
             state.offense[0].x < yardToX(state.lineOfScrimmageYards)) {
             tx = state.offense[i].x + opp.coverageOffset;
             ty = state.offense[i].y;
         }
 
-        const float speed = (i == 0) ? (defBaseSpeed * opp.rushMultiplier) : defBaseSpeed;
+        float speed = (i == 0) ? (defBaseSpeed * opp.rushMultiplier) : defBaseSpeed;
+        if (blitzRusher) {
+            speed *= 1.20f;
+        }
         const float dx = tx - def.x;
         const float dy = ty - def.y;
         const float dist = std::hypot(dx, dy);
