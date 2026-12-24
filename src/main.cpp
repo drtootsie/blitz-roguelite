@@ -1035,6 +1035,42 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
     }
 }
 
+void renderAchievementToast(SDL_Renderer* r, const blitz::GameState& state) {
+    if (state.achievementStore.toastQueue.empty()) return;
+
+    const auto& toast = state.achievementStore.toastQueue.front();
+    const float elapsed = toast.duration - toast.timer;
+    float slideT = 1.0f;
+    if (elapsed < 0.25f) {
+        slideT = std::clamp(elapsed / 0.25f, 0.0f, 1.0f);
+    } else if (toast.timer < 0.30f) {
+        slideT = std::clamp(toast.timer / 0.30f, 0.0f, 1.0f);
+    }
+
+    const int toastW = 352;
+    const int toastH = 74;
+    const int targetX = 1280 - toastW - 18;
+    const int hiddenX = 1286;
+    const int toastX = hiddenX + static_cast<int>(static_cast<float>(targetX - hiddenX) * slideT);
+    const int toastY = 18;
+
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+    SDL_Rect bg{toastX, toastY, toastW, toastH};
+    SDL_SetRenderDrawColor(r, 15, 23, 42, 238);
+    SDL_RenderFillRect(r, &bg);
+
+    SDL_Rect accent{toastX, toastY, 8, toastH};
+    SDL_SetRenderDrawColor(r, 250, 204, 21, 255);
+    SDL_RenderFillRect(r, &accent);
+
+    SDL_SetRenderDrawColor(r, 250, 204, 21, 255);
+    SDL_RenderDrawRect(r, &bg);
+
+    drawText(r, toastX + 20, toastY + 10, 1, "ACHIEVEMENT UNLOCKED", 250, 204, 21);
+    drawText(r, toastX + 20, toastY + 26, 2, toast.title.c_str(), 248, 250, 252);
+    drawText(r, toastX + 20, toastY + 50, 1, toast.subtitle.c_str(), 148, 163, 184);
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {
@@ -1060,10 +1096,13 @@ int main(int argc, char* argv[]) {
 
     blitz::GameState state{};
     std::string metaSavePath;
+    std::string achievementsPath;
     if (char* prefPath = SDL_GetPrefPath("drtootsie", "blitz-roguelite")) {
         metaSavePath = std::string(prefPath) + "meta_save.ini";
+        achievementsPath = std::string(prefPath) + "achievements.json";
         SDL_free(prefPath);
         blitz::loadMetaProfileFromFile(metaSavePath, state.meta);
+        blitz::loadAchievementsJsonFromFile(achievementsPath, state.achievementStore);
     }
 
     bool running = true;
@@ -1169,6 +1208,10 @@ int main(int argc, char* argv[]) {
             blitz::saveMetaProfileToFile(state.meta, metaSavePath);
             state.metaDirty = false;
         }
+        if (state.achievementStore.dirty && !achievementsPath.empty()) {
+            blitz::saveAchievementsJsonToFile(state.achievementStore, achievementsPath);
+            state.achievementStore.dirty = false;
+        }
 
         if (state.phase == blitz::GamePhase::Draft) {
             renderDraftScreen(renderer, state);
@@ -1183,6 +1226,7 @@ int main(int argc, char* argv[]) {
         } else {
             renderField(renderer, state);
         }
+        renderAchievementToast(renderer, state);
         SDL_RenderPresent(renderer);
     }
 
