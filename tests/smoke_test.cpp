@@ -521,5 +521,87 @@ int main() {
     assert(loadedAch.defeatedBossMask == blitz::kTripleSportBossMask);
     assert(blitz::countUnlockedAchievements(loadedAch) == 3);
 
+    // 18. Achievements Step 1: JSON Save Store & Toast Banner (First 5 Football Triggers)
+    blitz::GameState toastState{};
+    blitz::confirmDraftAndStart(toastState, 0);
+
+    // 18a. Trigger 1: First Touchdown -> unlocks FirstTouchdown + pushes toast
+    blitz::finishPlay(toastState, blitz::PlayOutcome::Touchdown, 100.0f);
+    assert(blitz::hasFootballAchievement(toastState.achievementStore, blitz::FootballAchievementId::FirstTouchdown));
+    assert(toastState.achievementStore.toastQueue.size() == 1);
+    assert(toastState.achievementStore.toastQueue.front().title == "FIRST BLOOD");
+
+    // 18b. Trigger 2: On-Fire Streak (2nd consecutive scoring/first-down play)
+    blitz::finishPlay(toastState, blitz::PlayOutcome::Touchdown, 100.0f);
+    assert(blitz::hasFootballAchievement(toastState.achievementStore, blitz::FootballAchievementId::OnFireStreak));
+    assert(toastState.achievementStore.toastQueue.size() == 2);
+    assert(toastState.achievementStore.toastQueue.back().title == "ON FIRE!");
+    // Ensure FirstTouchdown is not re-queued on 2nd TD
+    assert(toastState.achievementStore.touchdowns == 2);
+
+    // Drain toast queue via stepAchievementToasts
+    blitz::stepAchievementToasts(toastState.achievementStore, 3.6f);
+    assert(toastState.achievementStore.toastQueue.size() == 1);
+    assert(toastState.achievementStore.toastQueue.front().title == "ON FIRE!");
+    blitz::stepAchievementToasts(toastState.achievementStore, 3.6f);
+    assert(toastState.achievementStore.toastQueue.empty());
+
+    // 18c. Trigger 3: Late Hit Enforcer (5 late hits during PlayOver)
+    blitz::startNewDrive(toastState, 20.0f);
+    for (int h = 0; h < 5; ++h) {
+        toastState.phase = blitz::GamePhase::PlayOver;
+        toastState.playOverTimer = 1.45f;
+        toastState.defense[0].stunTimer = 0.0f;
+        toastState.defense[0].x = toastState.offense[0].x + 25.0f;
+        toastState.defense[0].y = toastState.offense[0].y;
+        blitz::InputState lateInput{};
+        lateInput.actionXPressed = true;
+        blitz::stepGame(toastState, lateInput, 1.0f / 60.0f);
+    }
+    assert(toastState.achievementStore.lateHits == 5);
+    assert(blitz::hasFootballAchievement(toastState.achievementStore, blitz::FootballAchievementId::LateHitEnforcer));
+    assert(toastState.achievementStore.toastQueue.size() == 1);
+    assert(toastState.achievementStore.toastQueue.front().title == "NO FLAGS!");
+
+    // 18d. Trigger 4: Air Blitz Hurdle (carrier z > 8 over defender in LivePlay)
+    blitz::startNewDrive(toastState, 20.0f);
+    toastState.phase = blitz::GamePhase::LivePlay;
+    toastState.ball.inFlight = false;
+    toastState.ball.carrierIndex = 0;
+    toastState.offense[0].z = 12.0f;
+    toastState.hurdleTimer = 0.3f;
+    toastState.hurdleBonusAwarded = false;
+    toastState.defense[0].stunTimer = 0.0f;
+    toastState.defense[0].x = toastState.offense[0].x + 10.0f;
+    toastState.defense[0].y = toastState.offense[0].y;
+    blitz::InputState emptyInput{};
+    blitz::stepGame(toastState, emptyInput, 1.0f / 60.0f);
+    assert(toastState.achievementStore.hurdles >= 1);
+    assert(blitz::hasFootballAchievement(toastState.achievementStore, blitz::FootballAchievementId::AirBlitzHurdle));
+
+    // 18e. Trigger 5: Tournament Champion (4-round win)
+    for (int r = 0; r < blitz::kTotalRounds; ++r) {
+        blitz::advanceTournamentAfterWin(toastState);
+    }
+    assert(toastState.tournament.champion);
+    assert(blitz::hasFootballAchievement(toastState.achievementStore, blitz::FootballAchievementId::TournamentChampion));
+    assert(blitz::countUnlockedFootballAchievements(toastState.achievementStore) == 5);
+
+    // 18f. JSON save/load round-trip + malformed JSON guard
+    const std::string tempJsonPath = "test_achievements_tmp.json";
+    assert(blitz::saveAchievementsJsonToFile(toastState.achievementStore, tempJsonPath));
+    blitz::AchievementStore loadedStore{};
+    assert(blitz::loadAchievementsJsonFromFile(tempJsonPath, loadedStore));
+    std::remove(tempJsonPath.c_str());
+    assert(loadedStore.touchdowns == toastState.achievementStore.touchdowns);
+    assert(loadedStore.onFireStreaks == toastState.achievementStore.onFireStreaks);
+    assert(loadedStore.lateHits == toastState.achievementStore.lateHits);
+    assert(loadedStore.hurdles == toastState.achievementStore.hurdles);
+    assert(loadedStore.tournamentWins == toastState.achievementStore.tournamentWins);
+    assert(blitz::countUnlockedFootballAchievements(loadedStore) == 5);
+    assert(loadedStore.entries[0].unlockedAtEpoch > 0);
+    blitz::AchievementStore badStore{};
+    assert(!blitz::deserializeAchievementsJson("not valid json", badStore));
+
     return 0;
 }

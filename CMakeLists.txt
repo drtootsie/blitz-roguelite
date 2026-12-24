@@ -6,6 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(SDL2 REQUIRED)
+find_package(SDL2_mixer QUIET)
 
 set(SOURCES
     src/main.cpp
@@ -35,6 +36,11 @@ if(TARGET SDL2::SDL2)
     )
 else()
     target_link_libraries(blitz_roguelite PRIVATE ${SDL2_LIBRARIES})
+endif()
+
+if(TARGET SDL2_mixer::SDL2_mixer)
+    target_link_libraries(blitz_roguelite PRIVATE SDL2_mixer::SDL2_mixer)
+    target_compile_definitions(blitz_roguelite PRIVATE BLITZ_HAS_SDL_MIXER=1)
 endif()
 
 if(MSVC)
@@ -71,4 +77,13 @@ if(BUILD_TESTING AND NOT CMAKE_SYSTEM_NAME STREQUAL "WindowsStore")
         target_compile_options(blitz_roguelite_xbox_cert_tests PRIVATE -Wall -Wextra -Wpedantic)
     endif()
     add_test(NAME blitz_roguelite_xbox_cert COMMAND blitz_roguelite_xbox_cert_tests)
+
+    add_executable(blitz_roguelite_u1_tests tests/u1_polish_test.cpp)
+    target_include_directories(blitz_roguelite_u1_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    if(MSVC)
+        target_compile_options(blitz_roguelite_u1_tests PRIVATE /W4)
+    else()
+        target_compile_options(blitz_roguelite_u1_tests PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+    add_test(NAME blitz_roguelite_u1 COMMAND blitz_roguelite_u1_tests)
 endif()
