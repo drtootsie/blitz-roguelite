@@ -901,7 +901,7 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
     SDL_SetRenderDrawColor(r, 245, 158, 11, 255);
     SDL_RenderFillRect(r, &ballRect);
 
-    // Top HUD
+    // Top HUD (10-foot TV safe-zone: y >= kTvSafeTop)
     char hudBuf[128];
     const int toGo = static_cast<int>(std::max(1.0f, std::round(state.firstDownLineYards - state.lineOfScrimmageYards)));
     std::snprintf(hudBuf, sizeof(hudBuf), "R%d/4 VS %s   OFF %d - %d DEF (TO %d)   DN %d & %d   YD %d",
@@ -909,42 +909,43 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
                   state.scoreOffense, state.scoreDefense, blitz::getMatchTargetScore(state),
                   state.down, toGo,
                   static_cast<int>(std::round(state.lineOfScrimmageYards)));
-    drawText(r, 80, 24, 2, hudBuf, 248, 250, 252);
+    drawText(r, blitz::kTvSafeLeft + 16, blitz::kTvSafeTop, 2, hudBuf, 248, 250, 252);
 
     if (state.halftimeChaosTimer > 0.0f && state.activeHalftimeChaos != blitz::HalftimeChaosId::None) {
         const auto& chaos = blitz::getHalftimeChaosSpec(state.activeHalftimeChaos);
         char chaosBuf[96];
         std::snprintf(chaosBuf, sizeof(chaosBuf), "CHAOS: %s (%dS)",
                       chaos.name, static_cast<int>(std::ceil(state.halftimeChaosTimer)));
-        drawText(r, 80, 52, 2, chaosBuf, chaos.r, chaos.g, chaos.b);
+        drawText(r, blitz::kTvSafeLeft + 16, blitz::kTvSafeTop + 22, 2, chaosBuf, chaos.r, chaos.g, chaos.b);
     } else if (blitz::countOwnedCurses(state) > 0) {
         char curseHud[64];
         std::snprintf(curseHud, sizeof(curseHud), "CURSE PACT ACTIVE (%d)", blitz::countOwnedCurses(state));
-        drawText(r, 80, 52, 2, curseHud, 244, 63, 94);
+        drawText(r, blitz::kTvSafeLeft + 16, blitz::kTvSafeTop + 22, 2, curseHud, 244, 63, 94);
     } else if (state.onFireActive) {
-        drawText(r, 80, 52, 2, "HE IS ON FIRE! (+10 PCT SPD)", 249, 115, 22);
+        drawText(r, blitz::kTvSafeLeft + 16, blitz::kTvSafeTop + 22, 2, "HE IS ON FIRE! (+10 PCT SPD)", 249, 115, 22);
     }
 
     if (state.calloutTimer > 0.0f && !state.calloutBanner.empty() &&
         state.phase == blitz::GamePhase::LivePlay) {
-        drawText(r, 510, 52, 2, state.calloutBanner.c_str(), 56, 189, 248);
+        drawText(r, 510, blitz::kTvSafeTop + 22, 2, state.calloutBanner.c_str(), 56, 189, 248);
     }
 
-    // Archetype + Turbo + Signature HUD
-    drawText(r, 60, 668, 2, spec.name, spec.r, spec.g, spec.b);
-    drawText(r, 260, 668, 2, "TURBO", 226, 232, 240);
-    drawStatBar(r, 335, 668, 160, 14, state.turboMeter / 100.0f, 249, 115, 22);
+    // Archetype + Turbo + Signature HUD (10-foot TV safe-zone: x >= kTvSafeLeft, y + h <= kTvSafeBottom)
+    const int bottomHudY = blitz::kTvSafeBottom - 20;
+    drawText(r, blitz::kTvSafeLeft, bottomHudY, 2, spec.name, spec.r, spec.g, spec.b);
+    drawText(r, 250, bottomHudY, 2, "TURBO", 226, 232, 240);
+    drawStatBar(r, 325, bottomHudY, 155, 14, state.turboMeter / 100.0f, 249, 115, 22);
 
-    drawText(r, 520, 668, 2, "SIG (Y)", 250, 204, 21);
+    drawText(r, 505, bottomHudY, 2, "SIG (Y)", 250, 204, 21);
     const float sigReadyRatio = (spec.signatureCooldown > 0.0f)
         ? 1.0f - (state.signatureCooldown / spec.signatureCooldown)
         : 1.0f;
-    drawStatBar(r, 615, 668, 130, 14, sigReadyRatio,
+    drawStatBar(r, 600, bottomHudY, 125, 14, sigReadyRatio,
                 state.signatureActiveTimer > 0.0f ? 250 : spec.r,
                 state.signatureActiveTimer > 0.0f ? 204 : spec.g,
                 state.signatureActiveTimer > 0.0f ? 21 : spec.b);
 
-    drawText(r, 765, 668, 2, "X:STIFF B:SPIN/WALL LB:HURDLE A:DIVE", 148, 163, 184);
+    drawText(r, 745, bottomHudY, 2, "X:STIFF B:SPIN/WALL LB:HURDLE A:DIVE", 148, 163, 184);
 
     // Center Banners
     if (state.phase == blitz::GamePhase::Halftime) {
@@ -1035,6 +1036,28 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
     }
 }
 
+void renderControllerDisconnectOverlay(SDL_Renderer* r, const blitz::GameState& state) {
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+    SDL_Rect dim{0, 0, 1280, 720};
+    SDL_SetRenderDrawColor(r, 2, 6, 23, 210);
+    SDL_RenderFillRect(r, &dim);
+
+    SDL_Rect modal{240, 240, 800, 220};
+    SDL_SetRenderDrawColor(r, 15, 23, 42, 250);
+    SDL_RenderFillRect(r, &modal);
+    SDL_SetRenderDrawColor(r, 250, 204, 21, 255);
+    SDL_RenderDrawRect(r, &modal);
+
+    drawText(r, 330, 278, 3, "CONTROLLER DISCONNECTED", 250, 204, 21);
+    if (state.controllerConnected) {
+        drawText(r, 330, 342, 2, "CONTROLLER RECONNECTED!", 74, 222, 128);
+        drawText(r, 330, 384, 2, "PRESS A TO RESUME MATCH", 226, 232, 240);
+    } else {
+        drawText(r, 290, 342, 2, "PLEASE RECONNECT GAMEPAD TO CONTINUE", 226, 232, 240);
+        drawText(r, 350, 384, 2, "OR PRESS B / K FOR KEYBOARD", 148, 163, 184);
+    }
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {
@@ -1059,6 +1082,9 @@ int main(int argc, char* argv[]) {
     }
 
     blitz::GameState state{};
+    if (controller) {
+        blitz::onControllerConnected(state);
+    }
     std::string metaSavePath;
     if (char* prefPath = SDL_GetPrefPath("drtootsie", "blitz-roguelite")) {
         metaSavePath = std::string(prefPath) + "meta_save.ini";
@@ -1084,14 +1110,25 @@ int main(int argc, char* argv[]) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) running = false;
+            if (e.type == SDL_APP_WILLENTERBACKGROUND || e.type == SDL_APP_DIDENTERBACKGROUND ||
+                e.type == SDL_APP_TERMINATING) {
+                blitz::onAppSuspend(state, metaSavePath);
+            }
+            if (e.type == SDL_APP_WILLENTERFOREGROUND || e.type == SDL_APP_DIDENTERFOREGROUND) {
+                blitz::onAppResume(state);
+            }
             if (e.type == SDL_CONTROLLERDEVICEADDED && !controller && SDL_IsGameController(e.cdevice.which)) {
                 controller = SDL_GameControllerOpen(e.cdevice.which);
+                if (controller) {
+                    blitz::onControllerConnected(state);
+                }
             }
             if (e.type == SDL_CONTROLLERDEVICEREMOVED && controller) {
                 SDL_Joystick* joy = SDL_GameControllerGetJoystick(controller);
                 if (joy && SDL_JoystickInstanceID(joy) == e.cdevice.which) {
                     SDL_GameControllerClose(controller);
                     controller = nullptr;
+                    blitz::onControllerDisconnected(state);
                 }
             }
             if (e.type == SDL_KEYDOWN && !e.key.repeat) {
@@ -1182,6 +1219,9 @@ int main(int argc, char* argv[]) {
             renderCursePactScreen(renderer, state);
         } else {
             renderField(renderer, state);
+        }
+        if (state.controllerDisconnectedPause) {
+            renderControllerDisconnectOverlay(renderer, state);
         }
         SDL_RenderPresent(renderer);
     }
