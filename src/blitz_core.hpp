@@ -228,8 +228,55 @@ enum class GamePhase : uint8_t {
     PreSnap,
     LivePlay,
     PlayOver,
-    MatchOver
+    MatchOver,
+    Title,
+    Paused
 };
+
+enum class SfxId : uint8_t {
+    MenuMove = 0,
+    MenuConfirm = 1,
+    Whistle = 2,
+    Hit = 3,
+    CrowdCheer = 4,
+    PassThrow = 5,
+    Catch = 6,
+    TouchdownHorn = 7,
+    Count = 8
+};
+
+struct SafeZoneRect {
+    int x = 0;
+    int y = 0;
+    int w = 1280;
+    int h = 720;
+};
+
+inline SafeZoneRect computeSafeZoneRect(int screenW, int screenH, int safeZonePct) {
+    const int clampedPct = std::clamp(safeZonePct, 0, 12);
+    const int insetX = (screenW * clampedPct) / 100;
+    const int insetY = (screenH * clampedPct) / 100;
+    return SafeZoneRect{
+        insetX,
+        insetY,
+        std::max(1, screenW - 2 * insetX),
+        std::max(1, screenH - 2 * insetY)
+    };
+}
+
+inline void applyRadialDeadzone(float rawX, float rawY, float deadzone, float& outX, float& outY) {
+    const float dz = std::clamp(deadzone, 0.05f, 0.60f);
+    const float mag = std::hypot(rawX, rawY);
+    if (mag <= dz || mag <= 1e-6f) {
+        outX = 0.0f;
+        outY = 0.0f;
+        return;
+    }
+    const float clampedMag = std::min(1.0f, mag);
+    const float rescaled = (clampedMag - dz) / (1.0f - dz);
+    outX = (rawX / mag) * rescaled;
+    outY = (rawY / mag) * rescaled;
+}
 
 enum class StadiumId : uint8_t {
     NeonTurf = 0,
@@ -611,6 +658,7 @@ struct InputState {
     bool navUpPressed = false;
     bool navDownPressed = false;
     bool backToDraftPressed = false;
+    bool pausePressed = false;
 };
 
 struct PlayerEntity {
@@ -681,6 +729,12 @@ struct MetaProfile {
     int lateHits = 0;
     uint8_t defeatedBossMask = 0; // bit 0=Gridiron Titans (6), bit 1=Monstar Five (7), bit 2=Iron Strikers (8)
     std::array<bool, static_cast<size_t>(AchievementId::Count)> unlockedAchievements{};
+
+    // U1: Audio, Controller & HUD Safe-Zone Settings
+    int sfxVolume = 80;         // 0..100
+    bool rumbleEnabled = true;
+    float stickDeadzone = 0.20f; // 0.10..0.40
+    int hudSafeZonePct = 5;     // 0..10%
 };
 
 struct GameState {
@@ -757,7 +811,33 @@ struct GameState {
     float playOverTotalElapsed = 0.0f;
     std::string calloutBanner{};
     float calloutTimer = 0.0f;
+
+    // U1: Title / Pause / GameOver Menus + Audio & Rumble Event Queue
+    GamePhase pausedFromPhase = GamePhase::PreSnap;
+    GamePhase lockerReturnPhase = GamePhase::Draft;
+    int titleCursor = 0;
+    bool titleSettingsOpen = false;
+    int titleSettingsCursor = 0;
+    int pauseCursor = 0;
+    int gameOverCursor = 0;
+    bool quitRequested = false;
+
+    uint32_t pendingSfxMask = 0;
+    uint16_t pendingRumbleLow = 0;
+    uint16_t pendingRumbleHigh = 0;
+    uint32_t pendingRumbleMs = 0;
 };
+
+inline void emitSfx(GameState& state, SfxId id) {
+    state.pendingSfxMask |= (1u << static_cast<uint8_t>(id));
+}
+
+inline void emitRumble(GameState& state, uint16_t lowFreq, uint16_t highFreq, uint32_t durationMs) {
+    if (!state.meta.rumbleEnabled || durationMs == 0) return;
+    if (lowFreq > state.pendingRumbleLow) state.pendingRumbleLow = lowFreq;
+    if (highFreq > state.pendingRumbleHigh) state.pendingRumbleHigh = highFreq;
+    if (durationMs > state.pendingRumbleMs) state.pendingRumbleMs = durationMs;
+}
 
 inline bool isCaptainUnlocked(const MetaProfile& meta, ArchetypeId id) {
     const auto idx = static_cast<size_t>(id);
@@ -928,6 +1008,10 @@ inline std::string serializeMetaProfile(const MetaProfile& meta) {
     oss << "unlocked_achievements=";
     for (bool b : meta.unlockedAchievements) oss << (b ? '1' : '0');
     oss << "\n";
+    oss << "sfx_volume=" << std::clamp(meta.sfxVolume, 0, 100) << "\n";
+    oss << "rumble_enabled=" << (meta.rumbleEnabled ? 1 : 0) << "\n";
+    oss << "stick_deadzone_pct=" << static_cast<int>(std::round(std::clamp(meta.stickDeadzone, 0.10f, 0.40f) * 100.0f)) << "\n";
+    oss << "hud_safe_zone_pct=" << std::clamp(meta.hudSafeZonePct, 0, 10) << "\n";
     return oss.str();
 }
 
@@ -987,6 +1071,15 @@ inline bool deserializeMetaProfile(const std::string& data, MetaProfile& outMeta
                 for (size_t i = 0; i < parsed.unlockedAchievements.size() && i < val.size(); ++i) {
                     parsed.unlockedAchievements[i] = (val[i] == '1');
                 }
+            } else if (key == "sfx_volume") {
+                parsed.sfxVolume = std::clamp(std::stoi(val), 0, 100);
+            } else if (key == "rumble_enabled") {
+                parsed.rumbleEnabled = (std::stoi(val) != 0);
+            } else if (key == "stick_deadzone_pct") {
+                const int pct = std::clamp(std::stoi(val), 10, 40);
+                parsed.stickDeadzone = static_cast<float>(pct) / 100.0f;
+            } else if (key == "hud_safe_zone_pct") {
+                parsed.hudSafeZonePct = std::clamp(std::stoi(val), 0, 10);
             }
         } catch (...) {
             // Ignore malformed numeric fields while keeping valid ones
@@ -1554,6 +1647,8 @@ inline bool activateSignature(GameState& state) {
         }
         const float push = 95.0f * spec.tackleForce;
         triggerShockwaveBlast(state, captain.x, captain.y, shockRadius, push, 1.25f);
+        emitSfx(state, SfxId::Hit);
+        emitRumble(state, 0xFFFF, 0xC000, 260);
     }
     // Speedster / BlitzViper: instant turbo refill boost
     if (state.selectedArchetype == ArchetypeId::Speedster ||
@@ -1590,6 +1685,8 @@ inline bool throwPassToReceiver(GameState& state, int receiverIndex) {
             state.warpInfernoTimer = 2.2f;
             state.turboMeter = 100.0f;
         }
+        emitSfx(state, SfxId::PassThrow);
+        emitSfx(state, SfxId::Catch);
         return true;
     }
 
@@ -1630,6 +1727,7 @@ inline bool throwPassToReceiver(GameState& state, int receiverIndex) {
     state.ball.y = qb.y;
     state.ball.vx = (dx / dist) * passSpeed;
     state.ball.vy = (dy / dist) * passSpeed;
+    emitSfx(state, SfxId::PassThrow);
     return true;
 }
 
@@ -1842,6 +1940,9 @@ inline void finishPlay(GameState& state, PlayOutcome outcome, float spotYards) {
         state.screenShakeTimer = 0.35f;
         recordOnFirePlaySuccess(state);
         showCallout(state, "TOUCHDOWN!", 1.4f);
+        emitSfx(state, SfxId::TouchdownHorn);
+        emitSfx(state, SfxId::CrowdCheer);
+        emitRumble(state, 0x9000, 0xFFFF, 320);
         return;
     }
 
@@ -1850,6 +1951,9 @@ inline void finishPlay(GameState& state, PlayOutcome outcome, float spotYards) {
         state.scoreDefense += 3;
         state.screenShakeTimer = 0.35f;
         showCallout(state, "FUMBLE! TURNOVER!", 1.4f);
+        emitSfx(state, SfxId::Whistle);
+        emitSfx(state, SfxId::Hit);
+        emitRumble(state, 0xE000, 0xB000, 240);
         return;
     }
 
@@ -1860,6 +1964,7 @@ inline void finishPlay(GameState& state, PlayOutcome outcome, float spotYards) {
             state.lastOutcome = PlayOutcome::TurnoverOnDowns;
             state.scoreDefense += 3;
         }
+        emitSfx(state, SfxId::Whistle);
         return;
     }
 
@@ -1869,6 +1974,10 @@ inline void finishPlay(GameState& state, PlayOutcome outcome, float spotYards) {
         state.lineOfScrimmageYards = std::clamp(spotYards, 1.0f, 99.0f);
         state.firstDownLineYards = std::min(100.0f, state.lineOfScrimmageYards + kFirstDownYards);
         showCallout(state, "30YD FIRST DOWN!", 1.2f);
+        emitSfx(state, SfxId::Whistle);
+        emitSfx(state, SfxId::CrowdCheer);
+        emitSfx(state, SfxId::Hit);
+        emitRumble(state, 0xB000, 0x7000, 180);
         return;
     }
 
@@ -1880,6 +1989,7 @@ inline void finishPlay(GameState& state, PlayOutcome outcome, float spotYards) {
         state.lastOutcome = PlayOutcome::FirstDown;
         recordOnFirePlaySuccess(state);
         showCallout(state, "30YD FIRST DOWN!", 1.2f);
+        emitSfx(state, SfxId::CrowdCheer);
     } else {
         resetOnFireStreak(state);
         state.down += 1;
@@ -1888,11 +1998,140 @@ inline void finishPlay(GameState& state, PlayOutcome outcome, float spotYards) {
             state.scoreDefense += 3;
         }
     }
+    emitSfx(state, SfxId::Whistle);
+    emitSfx(state, SfxId::Hit);
+    emitRumble(state, 0xB000, 0x7000, 180);
+}
+
+inline void adjustSettingRow(GameState& state, int rowIndex, int delta, bool confirmToggle) {
+    bool changed = false;
+    if (rowIndex == 0 && delta != 0) {
+        const int next = std::clamp(state.meta.sfxVolume + delta * 10, 0, 100);
+        changed = (next != state.meta.sfxVolume);
+        state.meta.sfxVolume = next;
+    } else if (rowIndex == 1 && (delta != 0 || confirmToggle)) {
+        state.meta.rumbleEnabled = !state.meta.rumbleEnabled;
+        changed = true;
+    } else if (rowIndex == 2 && delta != 0) {
+        const float next = std::clamp(
+            std::round((state.meta.stickDeadzone + static_cast<float>(delta) * 0.05f) * 20.0f) / 20.0f,
+            0.10f, 0.40f);
+        changed = (std::fabs(next - state.meta.stickDeadzone) > 1e-4f);
+        state.meta.stickDeadzone = next;
+    } else if (rowIndex == 3 && delta != 0) {
+        const int next = std::clamp(state.meta.hudSafeZonePct + delta, 0, 10);
+        changed = (next != state.meta.hudSafeZonePct);
+        state.meta.hudSafeZonePct = next;
+    }
+    if (changed) {
+        state.metaDirty = true;
+        emitSfx(state, SfxId::MenuMove);
+    }
+}
+
+inline bool isPausablePhase(GamePhase phase) {
+    return phase == GamePhase::Bracket ||
+           phase == GamePhase::RelicDraft ||
+           phase == GamePhase::CursePact ||
+           phase == GamePhase::Halftime ||
+           phase == GamePhase::PreSnap ||
+           phase == GamePhase::LivePlay ||
+           phase == GamePhase::PlayOver;
 }
 
 inline void stepGame(GameState& state, const InputState& input, float dt) {
     if (dt <= 0.0f) return;
     if (dt > 0.05f) dt = 0.05f;
+
+    if (state.phase == GamePhase::Title) {
+        if (state.titleSettingsOpen) {
+            if (input.navUpPressed) {
+                state.titleSettingsCursor = (state.titleSettingsCursor + 4) % 5;
+                emitSfx(state, SfxId::MenuMove);
+            }
+            if (input.navDownPressed) {
+                state.titleSettingsCursor = (state.titleSettingsCursor + 1) % 5;
+                emitSfx(state, SfxId::MenuMove);
+            }
+            const int delta = (input.navRightPressed ? 1 : 0) - (input.navLeftPressed ? 1 : 0);
+            if (state.titleSettingsCursor < 4) {
+                adjustSettingRow(state, state.titleSettingsCursor, delta, input.actionAPressed);
+            } else if (input.actionAPressed) {
+                state.titleSettingsOpen = false;
+                emitSfx(state, SfxId::MenuConfirm);
+            }
+            if (input.actionBPressed || input.pausePressed) {
+                state.titleSettingsOpen = false;
+                emitSfx(state, SfxId::MenuConfirm);
+            }
+            return;
+        }
+
+        if (input.navUpPressed) {
+            state.titleCursor = (state.titleCursor + 3) % 4;
+            emitSfx(state, SfxId::MenuMove);
+        }
+        if (input.navDownPressed) {
+            state.titleCursor = (state.titleCursor + 1) % 4;
+            emitSfx(state, SfxId::MenuMove);
+        }
+        if (input.actionAPressed) {
+            emitSfx(state, SfxId::MenuConfirm);
+            if (state.titleCursor == 0) {
+                state.phase = GamePhase::Draft;
+            } else if (state.titleCursor == 1) {
+                state.lockerCategory = LockerCategory::Captains;
+                state.lockerCursor = 0;
+                state.lockerReturnPhase = GamePhase::Title;
+                state.phase = GamePhase::LockerRoom;
+            } else if (state.titleCursor == 2) {
+                state.titleSettingsOpen = true;
+                state.titleSettingsCursor = 0;
+            } else if (state.titleCursor == 3) {
+                state.quitRequested = true;
+            }
+        } else if (input.pausePressed) {
+            state.quitRequested = true;
+        }
+        return;
+    }
+
+    if (state.phase == GamePhase::Paused) {
+        if (input.pausePressed || input.actionBPressed) {
+            state.phase = state.pausedFromPhase;
+            emitSfx(state, SfxId::MenuConfirm);
+            return;
+        }
+        if (input.navUpPressed) {
+            state.pauseCursor = (state.pauseCursor + 5) % 6;
+            emitSfx(state, SfxId::MenuMove);
+        }
+        if (input.navDownPressed) {
+            state.pauseCursor = (state.pauseCursor + 1) % 6;
+            emitSfx(state, SfxId::MenuMove);
+        }
+        const int delta = (input.navRightPressed ? 1 : 0) - (input.navLeftPressed ? 1 : 0);
+        if (state.pauseCursor == 0 && input.actionAPressed) {
+            state.phase = state.pausedFromPhase;
+            emitSfx(state, SfxId::MenuConfirm);
+        } else if (state.pauseCursor >= 1 && state.pauseCursor <= 4) {
+            adjustSettingRow(state, state.pauseCursor - 1, delta, input.actionAPressed);
+        } else if (state.pauseCursor == 5 && input.actionAPressed) {
+            state.titleCursor = 0;
+            state.titleSettingsOpen = false;
+            state.phase = GamePhase::Title;
+            emitSfx(state, SfxId::MenuConfirm);
+        }
+        return;
+    }
+
+    if (input.pausePressed && isPausablePhase(state.phase)) {
+        state.pausedFromPhase = state.phase;
+        state.pauseCursor = 0;
+        state.phase = GamePhase::Paused;
+        emitSfx(state, SfxId::MenuConfirm);
+        return;
+    }
 
     if (state.screenShakeTimer > 0.0f) {
         state.screenShakeTimer = std::max(0.0f, state.screenShakeTimer - dt);
@@ -1913,35 +2152,65 @@ inline void stepGame(GameState& state, const InputState& input, float dt) {
     }
 
     if (state.phase == GamePhase::Draft) {
-        if (input.navLeftPressed) cycleArchetype(state, -1);
-        if (input.navRightPressed) cycleArchetype(state, +1);
+        if (input.navLeftPressed) {
+            cycleArchetype(state, -1);
+            emitSfx(state, SfxId::MenuMove);
+        }
+        if (input.navRightPressed) {
+            cycleArchetype(state, +1);
+            emitSfx(state, SfxId::MenuMove);
+        }
         if (input.actionXPressed) {
             state.lockerCategory = LockerCategory::Captains;
             state.lockerCursor = 0;
+            state.lockerReturnPhase = GamePhase::Draft;
             state.phase = GamePhase::LockerRoom;
+            emitSfx(state, SfxId::MenuConfirm);
             return;
         }
         if (input.actionYPressed) {
             state.lockerCategory = LockerCategory::Achievements;
             state.lockerCursor = 0;
+            state.lockerReturnPhase = GamePhase::Draft;
             state.phase = GamePhase::LockerRoom;
+            emitSfx(state, SfxId::MenuConfirm);
             return;
         }
         if (input.actionAPressed) {
             confirmDraftAndStart(state, state.tournament.runSeed);
+            emitSfx(state, SfxId::MenuConfirm);
+        } else if (input.pausePressed) {
+            state.titleCursor = 0;
+            state.titleSettingsOpen = false;
+            state.phase = GamePhase::Title;
+            emitSfx(state, SfxId::MenuConfirm);
         }
         return;
     }
 
     if (state.phase == GamePhase::LockerRoom) {
-        if (input.navUpPressed) cycleLockerCategory(state, -1);
-        if (input.navDownPressed || input.actionYPressed) cycleLockerCategory(state, +1);
-        if (input.navLeftPressed) cycleLockerCursor(state, -1);
-        if (input.navRightPressed) cycleLockerCursor(state, +1);
+        if (input.navUpPressed) {
+            cycleLockerCategory(state, -1);
+            emitSfx(state, SfxId::MenuMove);
+        }
+        if (input.navDownPressed || input.actionYPressed) {
+            cycleLockerCategory(state, +1);
+            emitSfx(state, SfxId::MenuMove);
+        }
+        if (input.navLeftPressed) {
+            cycleLockerCursor(state, -1);
+            emitSfx(state, SfxId::MenuMove);
+        }
+        if (input.navRightPressed) {
+            cycleLockerCursor(state, +1);
+            emitSfx(state, SfxId::MenuMove);
+        }
         if (input.actionAPressed) {
             activateLockerSelection(state);
-        } else if (input.actionBPressed) {
-            state.phase = GamePhase::Draft;
+            emitSfx(state, SfxId::MenuConfirm);
+        } else if (input.actionBPressed || input.pausePressed) {
+            state.phase = state.lockerReturnPhase;
+            emitSfx(state, SfxId::MenuConfirm);
         }
         return;
     }
@@ -1998,6 +2267,7 @@ inline void stepGame(GameState& state, const InputState& input, float dt) {
         if (input.actionAPressed) {
             state.phase = GamePhase::LivePlay;
             state.playElapsed = 0.0f;
+            emitSfx(state, SfxId::Whistle);
         }
         return;
     }
@@ -2040,6 +2310,8 @@ inline void stepGame(GameState& state, const InputState& input, float dt) {
                     state.meta.lateHits += 1;
                     state.metaDirty = true;
                     evaluateAchievements(state);
+                    emitSfx(state, SfxId::Hit);
+                    emitRumble(state, 0xD000, 0x9000, 160);
                 }
             }
         }
@@ -2048,14 +2320,19 @@ inline void stepGame(GameState& state, const InputState& input, float dt) {
             const int targetScore = getMatchTargetScore(state);
             if (state.scoreOffense >= targetScore) {
                 advanceTournamentAfterWin(state);
+                state.gameOverCursor = 0;
                 state.phase = GamePhase::MatchOver;
+                emitSfx(state, SfxId::CrowdCheer);
             } else if (state.scoreDefense >= targetScore) {
                 recordTournamentLoss(state);
+                state.gameOverCursor = 0;
                 state.phase = GamePhase::MatchOver;
+                emitSfx(state, SfxId::Whistle);
             } else if (!state.halftimeTriggered &&
                        (state.scoreOffense >= targetScore / 2 ||
                         state.scoreDefense >= targetScore / 2)) {
                 triggerHalftimeChaos(state);
+                emitSfx(state, SfxId::Whistle);
             } else if (state.lastOutcome == PlayOutcome::Touchdown ||
                        state.lastOutcome == PlayOutcome::TurnoverOnDowns ||
                        state.lastOutcome == PlayOutcome::FumbleTurnover) {
@@ -2068,17 +2345,42 @@ inline void stepGame(GameState& state, const InputState& input, float dt) {
     }
 
     if (state.phase == GamePhase::MatchOver) {
-        if (input.actionAPressed) {
-            if (state.tournament.eliminated || state.tournament.champion) {
-                state.tournament.runSeed += 1;
-                state.phase = GamePhase::Draft;
-            } else {
-                generateRelicChoices(state);
-                if (state.relicChoiceCount > 0) {
-                    state.phase = GamePhase::RelicDraft;
+        if (state.tournament.eliminated || state.tournament.champion) {
+            if (input.navUpPressed) {
+                state.gameOverCursor = (state.gameOverCursor + 2) % 3;
+                emitSfx(state, SfxId::MenuMove);
+            }
+            if (input.navDownPressed) {
+                state.gameOverCursor = (state.gameOverCursor + 1) % 3;
+                emitSfx(state, SfxId::MenuMove);
+            }
+            if (input.actionAPressed) {
+                emitSfx(state, SfxId::MenuConfirm);
+                if (state.gameOverCursor == 0) {
+                    state.tournament.runSeed += 1;
+                    state.phase = GamePhase::Draft;
+                } else if (state.gameOverCursor == 1) {
+                    state.tournament.runSeed += 1;
+                    state.lockerCategory = LockerCategory::Captains;
+                    state.lockerCursor = 0;
+                    state.lockerReturnPhase = GamePhase::Draft;
+                    state.phase = GamePhase::LockerRoom;
                 } else {
-                    state.phase = GamePhase::Bracket;
+                    state.tournament.runSeed += 1;
+                    state.titleCursor = 0;
+                    state.titleSettingsOpen = false;
+                    state.phase = GamePhase::Title;
                 }
+            }
+            return;
+        }
+        if (input.actionAPressed) {
+            emitSfx(state, SfxId::MenuConfirm);
+            generateRelicChoices(state);
+            if (state.relicChoiceCount > 0) {
+                state.phase = GamePhase::RelicDraft;
+            } else {
+                state.phase = GamePhase::Bracket;
             }
         }
         return;
@@ -2399,6 +2701,7 @@ inline void stepGame(GameState& state, const InputState& input, float dt) {
                 state.ball.inFlight = false;
                 state.ball.carrierIndex = i;
                 state.controlledOffenseIndex = i;
+                emitSfx(state, SfxId::Catch);
                 if (isDivingCatcher) {
                     state.divingCatchActive = false;
                     state.diveTimer = 0.0f;

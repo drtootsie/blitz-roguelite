@@ -15,6 +15,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 #endif
 
 #include "blitz_core.hpp"
+#include "blitz_audio.hpp"
 
 #include <algorithm>
 #include <array>
@@ -901,7 +902,12 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
     SDL_SetRenderDrawColor(r, 245, 158, 11, 255);
     SDL_RenderFillRect(r, &ballRect);
 
-    // Top HUD
+    // Top HUD (safe-zone scaled)
+    const auto safe = blitz::computeSafeZoneRect(1280, 720, state.meta.hudSafeZonePct);
+    const int hudLeft = std::max(24, safe.x + 16);
+    const int hudTop = std::max(16, safe.y + 4);
+    const int hudBottom = std::min(676, safe.y + safe.h - 26);
+
     char hudBuf[128];
     const int toGo = static_cast<int>(std::max(1.0f, std::round(state.firstDownLineYards - state.lineOfScrimmageYards)));
     std::snprintf(hudBuf, sizeof(hudBuf), "R%d/4 VS %s   OFF %d - %d DEF (TO %d)   DN %d & %d   YD %d",
@@ -909,42 +915,51 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
                   state.scoreOffense, state.scoreDefense, blitz::getMatchTargetScore(state),
                   state.down, toGo,
                   static_cast<int>(std::round(state.lineOfScrimmageYards)));
-    drawText(r, 80, 24, 2, hudBuf, 248, 250, 252);
+    drawText(r, hudLeft, hudTop, 2, hudBuf, 248, 250, 252);
 
     if (state.halftimeChaosTimer > 0.0f && state.activeHalftimeChaos != blitz::HalftimeChaosId::None) {
         const auto& chaos = blitz::getHalftimeChaosSpec(state.activeHalftimeChaos);
         char chaosBuf[96];
         std::snprintf(chaosBuf, sizeof(chaosBuf), "CHAOS: %s (%dS)",
                       chaos.name, static_cast<int>(std::ceil(state.halftimeChaosTimer)));
-        drawText(r, 80, 52, 2, chaosBuf, chaos.r, chaos.g, chaos.b);
+        drawText(r, hudLeft, hudTop + 26, 2, chaosBuf, chaos.r, chaos.g, chaos.b);
     } else if (blitz::countOwnedCurses(state) > 0) {
         char curseHud[64];
         std::snprintf(curseHud, sizeof(curseHud), "CURSE PACT ACTIVE (%d)", blitz::countOwnedCurses(state));
-        drawText(r, 80, 52, 2, curseHud, 244, 63, 94);
+        drawText(r, hudLeft, hudTop + 26, 2, curseHud, 244, 63, 94);
     } else if (state.onFireActive) {
-        drawText(r, 80, 52, 2, "HE IS ON FIRE! (+10 PCT SPD)", 249, 115, 22);
+        drawText(r, hudLeft, hudTop + 26, 2, "HE IS ON FIRE! (+10 PCT SPD)", 249, 115, 22);
     }
 
     if (state.calloutTimer > 0.0f && !state.calloutBanner.empty() &&
         state.phase == blitz::GamePhase::LivePlay) {
-        drawText(r, 510, 52, 2, state.calloutBanner.c_str(), 56, 189, 248);
+        drawText(r, std::min(510, safe.x + safe.w - 300), hudTop + 26, 2, state.calloutBanner.c_str(), 56, 189, 248);
     }
 
-    // Archetype + Turbo + Signature HUD
-    drawText(r, 60, 668, 2, spec.name, spec.r, spec.g, spec.b);
-    drawText(r, 260, 668, 2, "TURBO", 226, 232, 240);
-    drawStatBar(r, 335, 668, 160, 14, state.turboMeter / 100.0f, 249, 115, 22);
+    // Archetype + Turbo + Signature HUD (scaled inside safe-zone width)
+    const int barW = (safe.w < 1100) ? 115 : 150;
+    int hx = hudLeft;
+    drawText(r, hx, hudBottom, 2, spec.name, spec.r, spec.g, spec.b);
+    hx += (safe.w < 1100) ? 170 : 195;
+    drawText(r, hx, hudBottom, 2, "TURBO", 226, 232, 240);
+    hx += 75;
+    drawStatBar(r, hx, hudBottom, barW, 14, state.turboMeter / 100.0f, 249, 115, 22);
+    hx += barW + 22;
 
-    drawText(r, 520, 668, 2, "SIG (Y)", 250, 204, 21);
+    drawText(r, hx, hudBottom, 2, "SIG(Y)", 250, 204, 21);
+    hx += 82;
     const float sigReadyRatio = (spec.signatureCooldown > 0.0f)
         ? 1.0f - (state.signatureCooldown / spec.signatureCooldown)
         : 1.0f;
-    drawStatBar(r, 615, 668, 130, 14, sigReadyRatio,
+    drawStatBar(r, hx, hudBottom, barW - 20, 14, sigReadyRatio,
                 state.signatureActiveTimer > 0.0f ? 250 : spec.r,
                 state.signatureActiveTimer > 0.0f ? 204 : spec.g,
                 state.signatureActiveTimer > 0.0f ? 21 : spec.b);
+    hx += (barW - 20) + 18;
 
-    drawText(r, 765, 668, 2, "X:STIFF B:SPIN/WALL LB:HURDLE A:DIVE", 148, 163, 184);
+    if (hx + 280 <= safe.x + safe.w) {
+        drawText(r, hx, hudBottom, 1, "X:STIFF B:SPIN/WALL LB:HURDLE A:DIVE", 148, 163, 184);
+    }
 
     // Center Banners
     if (state.phase == blitz::GamePhase::Halftime) {
@@ -1007,8 +1022,9 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
             drawText(r, 385, 396, 1, "MOVE / X / B / Y / LB: UNLIMITED LATE HITS AFTER WHISTLE", 148, 163, 184);
         }
     } else if (state.phase == blitz::GamePhase::MatchOver) {
-        SDL_Rect banner{240, 260, 800, 190};
-        SDL_SetRenderDrawColor(r, 15, 23, 42, 240);
+        const bool isRunEnd = (state.tournament.champion || state.tournament.eliminated);
+        SDL_Rect banner{240, isRunEnd ? 200 : 260, 800, isRunEnd ? 310 : 190};
+        SDL_SetRenderDrawColor(r, 15, 23, 42, 244);
         SDL_RenderFillRect(r, &banner);
         char tokRewardBuf[64];
         std::snprintf(tokRewardBuf, sizeof(tokRewardBuf), "+%d TROPHY TOKENS (TOTAL: %d)",
@@ -1016,15 +1032,13 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
         if (state.tournament.champion) {
             SDL_SetRenderDrawColor(r, 250, 204, 21, 255);
             SDL_RenderDrawRect(r, &banner);
-            drawText(r, 340, 286, 3, "TOURNAMENT CHAMPION!", 250, 204, 21);
-            drawText(r, 360, 336, 2, tokRewardBuf, 74, 222, 128);
-            drawText(r, 370, 386, 2, "PRESS A / SPACE FOR NEW RUN", 226, 232, 240);
+            drawText(r, 340, 224, 3, "TOURNAMENT CHAMPION!", 250, 204, 21);
+            drawText(r, 360, 274, 2, tokRewardBuf, 74, 222, 128);
         } else if (state.tournament.eliminated) {
             SDL_SetRenderDrawColor(r, 239, 68, 68, 255);
             SDL_RenderDrawRect(r, &banner);
-            drawText(r, 360, 286, 3, "KNOCKED OUT OF BRACKET!", 239, 68, 68);
-            drawText(r, 360, 336, 2, tokRewardBuf, 74, 222, 128);
-            drawText(r, 370, 386, 2, "PRESS A / SPACE TO RETRY", 226, 232, 240);
+            drawText(r, 360, 224, 3, "KNOCKED OUT OF BRACKET!", 239, 68, 68);
+            drawText(r, 360, 274, 2, tokRewardBuf, 74, 222, 128);
         } else {
             SDL_SetRenderDrawColor(r, 74, 222, 128, 255);
             SDL_RenderDrawRect(r, &banner);
@@ -1032,6 +1046,157 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
             drawText(r, 360, 336, 2, tokRewardBuf, 250, 204, 21);
             drawText(r, 370, 386, 2, "PRESS A / SPACE FOR BRACKET", 226, 232, 240);
         }
+        if (isRunEnd) {
+            const std::array<const char*, 3> opts{
+                "NEW RUN (DRAFT)",
+                "LOCKER ROOM",
+                "MAIN TITLE"
+            };
+            for (int i = 0; i < 3; ++i) {
+                const bool sel = (state.gameOverCursor == i);
+                SDL_Rect optRect{390, 326 + i * 48, 500, 38};
+                SDL_SetRenderDrawColor(r, sel ? 30 : 15, sel ? 41 : 23, sel ? 59 : 42, 255);
+                SDL_RenderFillRect(r, &optRect);
+                SDL_SetRenderDrawColor(r, sel ? 250 : 71, sel ? 204 : 85, sel ? 21 : 105, 255);
+                SDL_RenderDrawRect(r, &optRect);
+                drawText(r, 420, 337 + i * 48, 2, opts[static_cast<size_t>(i)],
+                         sel ? 250 : 226, sel ? 204 : 232, sel ? 21 : 240);
+            }
+            drawText(r, 365, 480, 2, "UP/DOWN: SELECT   A/SPACE: CONFIRM", 148, 163, 184);
+        }
+    }
+}
+
+void drawSettingsRows(SDL_Renderer* r, const blitz::GameState& state, int startX, int startY, int w, int activeRow) {
+    char volBuf[48];
+    char rumBuf[48];
+    char dzBuf[48];
+    char safeBuf[48];
+    std::snprintf(volBuf, sizeof(volBuf), "SFX VOLUME:       < %d PCT >", state.meta.sfxVolume);
+    std::snprintf(rumBuf, sizeof(rumBuf), "RUMBLE:           < %s >", state.meta.rumbleEnabled ? "ON" : "OFF");
+    std::snprintf(dzBuf, sizeof(dzBuf), "STICK DEADZONE:   < %d PCT >",
+                  static_cast<int>(std::round(state.meta.stickDeadzone * 100.0f)));
+    std::snprintf(safeBuf, sizeof(safeBuf), "HUD SAFE ZONE:    < %d PCT >", state.meta.hudSafeZonePct);
+
+    const std::array<const char*, 4> labels{volBuf, rumBuf, dzBuf, safeBuf};
+    for (int i = 0; i < 4; ++i) {
+        const bool sel = (activeRow == i);
+        SDL_Rect rowRect{startX, startY + i * 48, w, 38};
+        SDL_SetRenderDrawColor(r, sel ? 30 : 15, sel ? 41 : 23, sel ? 59 : 42, 255);
+        SDL_RenderFillRect(r, &rowRect);
+        SDL_SetRenderDrawColor(r, sel ? 250 : 71, sel ? 204 : 85, sel ? 21 : 105, 255);
+        SDL_RenderDrawRect(r, &rowRect);
+        drawText(r, startX + 20, startY + 11 + i * 48, 2, labels[static_cast<size_t>(i)],
+                 sel ? 250 : 226, sel ? 204 : 232, sel ? 21 : 240);
+    }
+}
+
+void renderTitleScreen(SDL_Renderer* r, const blitz::GameState& state) {
+    SDL_SetRenderDrawColor(r, 9, 14, 28, 255);
+    SDL_RenderClear(r);
+
+    // Subtle arcade turf accent stripe
+    SDL_Rect stripe{0, 210, 1280, 6};
+    SDL_SetRenderDrawColor(r, 34, 197, 94, 180);
+    SDL_RenderFillRect(r, &stripe);
+
+    const auto safe = blitz::computeSafeZoneRect(1280, 720, state.meta.hudSafeZonePct);
+    drawText(r, std::max(180, safe.x + 140), std::max(80, safe.y + 48), 5, "BLITZ ROGUELITE", 250, 204, 21);
+    drawText(r, std::max(260, safe.x + 220), std::max(150, safe.y + 118), 2,
+             "5V5 NO-PENALTY ARCADE GRIDIRON  |  TOURNAMENT RUNS", 56, 189, 248);
+
+    if (state.titleSettingsOpen) {
+        SDL_Rect panel{300, 250, 680, 320};
+        SDL_SetRenderDrawColor(r, 15, 23, 42, 245);
+        SDL_RenderFillRect(r, &panel);
+        SDL_SetRenderDrawColor(r, 56, 189, 248, 255);
+        SDL_RenderDrawRect(r, &panel);
+        drawText(r, 470, 274, 3, "SETTINGS", 56, 189, 248);
+        drawSettingsRows(r, state, 340, 324, 600, state.titleSettingsCursor);
+
+        const bool backSel = (state.titleSettingsCursor == 4);
+        SDL_Rect backRect{340, 516, 600, 38};
+        SDL_SetRenderDrawColor(r, backSel ? 30 : 15, backSel ? 41 : 23, backSel ? 59 : 42, 255);
+        SDL_RenderFillRect(r, &backRect);
+        SDL_SetRenderDrawColor(r, backSel ? 250 : 71, backSel ? 204 : 85, backSel ? 21 : 105, 255);
+        SDL_RenderDrawRect(r, &backRect);
+        drawText(r, 560, 527, 2, "BACK (B / ESC)", backSel ? 250 : 226, backSel ? 204 : 232, backSel ? 21 : 240);
+        drawText(r, 340, 620, 2, "UP/DOWN: SELECT   LEFT/RIGHT: ADJUST   B/ESC: BACK", 148, 163, 184);
+        return;
+    }
+
+    const std::array<const char*, 4> items{
+        "PLAY TOURNAMENT",
+        "LOCKER ROOM",
+        "SETTINGS",
+        "QUIT"
+    };
+    for (int i = 0; i < 4; ++i) {
+        const bool sel = (state.titleCursor == i);
+        SDL_Rect btn{390, 270 + i * 64, 500, 48};
+        SDL_SetRenderDrawColor(r, sel ? 30 : 15, sel ? 41 : 23, sel ? 59 : 42, 255);
+        SDL_RenderFillRect(r, &btn);
+        SDL_SetRenderDrawColor(r, sel ? 250 : 71, sel ? 204 : 85, sel ? 21 : 105, 255);
+        SDL_RenderDrawRect(r, &btn);
+        drawText(r, 430, 286 + i * 64, 2, items[static_cast<size_t>(i)],
+                 sel ? 250 : 226, sel ? 204 : 232, sel ? 21 : 240);
+    }
+
+    char tokBuf[64];
+    std::snprintf(tokBuf, sizeof(tokBuf), "TROPHY TOKENS: %d", state.meta.trophyTokens);
+    drawText(r, std::max(40, safe.x + 20), std::min(670, safe.y + safe.h - 26), 2, tokBuf, 250, 204, 21);
+    drawText(r, 360, std::min(670, safe.y + safe.h - 26), 2, "UP/DOWN: MOVE   A/SPACE: SELECT", 148, 163, 184);
+}
+
+void renderPauseOverlay(SDL_Renderer* r, const blitz::GameState& state) {
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+    SDL_Rect dim{0, 0, 1280, 720};
+    SDL_SetRenderDrawColor(r, 2, 6, 23, 195);
+    SDL_RenderFillRect(r, &dim);
+
+    SDL_Rect panel{300, 130, 680, 460};
+    SDL_SetRenderDrawColor(r, 15, 23, 42, 248);
+    SDL_RenderFillRect(r, &panel);
+    SDL_SetRenderDrawColor(r, 250, 204, 21, 255);
+    SDL_RenderDrawRect(r, &panel);
+    drawText(r, 540, 156, 3, "PAUSED", 250, 204, 21);
+
+    const bool resumeSel = (state.pauseCursor == 0);
+    SDL_Rect resumeRect{340, 212, 600, 38};
+    SDL_SetRenderDrawColor(r, resumeSel ? 30 : 15, resumeSel ? 41 : 23, resumeSel ? 59 : 42, 255);
+    SDL_RenderFillRect(r, &resumeRect);
+    SDL_SetRenderDrawColor(r, resumeSel ? 250 : 71, resumeSel ? 204 : 85, resumeSel ? 21 : 105, 255);
+    SDL_RenderDrawRect(r, &resumeRect);
+    drawText(r, 360, 223, 2, "RESUME MATCH", resumeSel ? 250 : 74, resumeSel ? 204 : 222, resumeSel ? 21 : 128);
+
+    drawSettingsRows(r, state, 340, 264, 600, (state.pauseCursor >= 1 && state.pauseCursor <= 4) ? (state.pauseCursor - 1) : -1);
+
+    const bool quitSel = (state.pauseCursor == 5);
+    SDL_Rect quitRect{340, 460, 600, 38};
+    SDL_SetRenderDrawColor(r, quitSel ? 30 : 15, quitSel ? 41 : 23, quitSel ? 59 : 42, 255);
+    SDL_RenderFillRect(r, &quitRect);
+    SDL_SetRenderDrawColor(r, quitSel ? 239 : 71, quitSel ? 68 : 85, quitSel ? 68 : 105, 255);
+    SDL_RenderDrawRect(r, &quitRect);
+    drawText(r, 360, 471, 2, "QUIT TO TITLE", quitSel ? 248 : 226, quitSel ? 113 : 232, quitSel ? 113 : 240);
+
+    drawText(r, 340, 536, 2, "START/ESC/B: RESUME   LEFT/RIGHT: TUNE", 148, 163, 184);
+}
+
+void renderPhaseScene(SDL_Renderer* r, const blitz::GameState& state, blitz::GamePhase phase) {
+    if (phase == blitz::GamePhase::Title) {
+        renderTitleScreen(r, state);
+    } else if (phase == blitz::GamePhase::Draft) {
+        renderDraftScreen(r, state);
+    } else if (phase == blitz::GamePhase::LockerRoom) {
+        renderLockerRoomScreen(r, state);
+    } else if (phase == blitz::GamePhase::Bracket) {
+        renderBracketScreen(r, state);
+    } else if (phase == blitz::GamePhase::RelicDraft) {
+        renderRelicDraftScreen(r, state);
+    } else if (phase == blitz::GamePhase::CursePact) {
+        renderCursePactScreen(r, state);
+    } else {
+        renderField(r, state);
     }
 }
 
@@ -1040,7 +1205,9 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
 int main(int argc, char* argv[]) {
     (void)argc;
     (void)argv;
-    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) return 1;
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER | SDL_INIT_AUDIO) != 0) {
+        if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) return 1;
+    }
 
     SDL_Window* window = SDL_CreateWindow(
         "Blitz Roguelite - Arcade Gridiron",
@@ -1065,6 +1232,10 @@ int main(int argc, char* argv[]) {
         SDL_free(prefPath);
         blitz::loadMetaProfileFromFile(metaSavePath, state.meta);
     }
+    state.phase = blitz::GamePhase::Title;
+
+    blitz::AudioEngine audio{};
+    audio.init(state.meta.sfxVolume);
 
     bool running = true;
     bool prevLeftAxis = false;
@@ -1096,7 +1267,7 @@ int main(int argc, char* argv[]) {
             }
             if (e.type == SDL_KEYDOWN && !e.key.repeat) {
                 switch (e.key.keysym.sym) {
-                    case SDLK_ESCAPE: running = false; break;
+                    case SDLK_ESCAPE: case SDLK_p: input.pausePressed = true; break;
                     case SDLK_LEFT: case SDLK_a: input.navLeftPressed = true; break;
                     case SDLK_RIGHT: case SDLK_d: input.navRightPressed = true; break;
                     case SDLK_UP: case SDLK_w: input.navUpPressed = true; break;
@@ -1122,6 +1293,7 @@ int main(int argc, char* argv[]) {
                     case SDL_CONTROLLER_BUTTON_Y: input.actionYPressed = true; break;
                     case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: input.actionLBPressed = true; break;
                     case SDL_CONTROLLER_BUTTON_BACK: input.backToDraftPressed = true; break;
+                    case SDL_CONTROLLER_BUTTON_START: input.pausePressed = true; break;
                     default: break;
                 }
             }
@@ -1137,8 +1309,13 @@ int main(int argc, char* argv[]) {
         if (controller) {
             const float ax = SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_LEFTX) / 32767.0f;
             const float ay = SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_LEFTY) / 32767.0f;
-            if (std::fabs(ax) > 0.2f) input.moveX = ax;
-            if (std::fabs(ay) > 0.2f) input.moveY = ay;
+            float dzX = 0.0f;
+            float dzY = 0.0f;
+            blitz::applyRadialDeadzone(ax, ay, state.meta.stickDeadzone, dzX, dzY);
+            if (std::fabs(dzX) > 0.0f || std::fabs(dzY) > 0.0f) {
+                input.moveX = dzX;
+                input.moveY = dzY;
+            }
             if (SDL_GameControllerGetButton(controller, SDL_CONTROLLER_BUTTON_DPAD_LEFT)) input.moveX = -1.0f;
             if (SDL_GameControllerGetButton(controller, SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) input.moveX = 1.0f;
             if (SDL_GameControllerGetButton(controller, SDL_CONTROLLER_BUTTON_DPAD_UP)) input.moveY = -1.0f;
@@ -1165,27 +1342,38 @@ int main(int argc, char* argv[]) {
         }
 
         blitz::stepGame(state, input, dt);
+        if (state.quitRequested) {
+            running = false;
+        }
+        audio.setVolume(state.meta.sfxVolume);
+        if (state.pendingSfxMask != 0) {
+            audio.playMask(state.pendingSfxMask);
+            state.pendingSfxMask = 0;
+        }
+        if (state.pendingRumbleMs > 0) {
+            if (controller && state.meta.rumbleEnabled) {
+                SDL_GameControllerRumble(controller, state.pendingRumbleLow,
+                                         state.pendingRumbleHigh, state.pendingRumbleMs);
+            }
+            state.pendingRumbleLow = 0;
+            state.pendingRumbleHigh = 0;
+            state.pendingRumbleMs = 0;
+        }
         if (state.metaDirty && !metaSavePath.empty()) {
             blitz::saveMetaProfileToFile(state.meta, metaSavePath);
             state.metaDirty = false;
         }
 
-        if (state.phase == blitz::GamePhase::Draft) {
-            renderDraftScreen(renderer, state);
-        } else if (state.phase == blitz::GamePhase::LockerRoom) {
-            renderLockerRoomScreen(renderer, state);
-        } else if (state.phase == blitz::GamePhase::Bracket) {
-            renderBracketScreen(renderer, state);
-        } else if (state.phase == blitz::GamePhase::RelicDraft) {
-            renderRelicDraftScreen(renderer, state);
-        } else if (state.phase == blitz::GamePhase::CursePact) {
-            renderCursePactScreen(renderer, state);
+        if (state.phase == blitz::GamePhase::Paused) {
+            renderPhaseScene(renderer, state, state.pausedFromPhase);
+            renderPauseOverlay(renderer, state);
         } else {
-            renderField(renderer, state);
+            renderPhaseScene(renderer, state, state.phase);
         }
         SDL_RenderPresent(renderer);
     }
 
+    audio.shutdown();
     if (controller) SDL_GameControllerClose(controller);
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
