@@ -1100,16 +1100,36 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
     // Defense players (5v5 chunky football sprites)
     const auto& opp = blitz::getTeamSpec(blitz::getCurrentOpponentId(state));
     const std::array<int, 5> defNums{55, 24, 21, 33, 99};
+    constexpr std::array<SDL_Color, 4> kSlotColors{{
+        {250, 204, 21, 255}, // P1 Gold
+        {56, 189, 248, 255}, // P2 Cyan
+        {74, 222, 128, 255}, // P3 Green
+        {244, 114, 182, 255} // P4 Pink
+    }};
     for (size_t i = 0; i < state.defense.size(); ++i) {
         const auto& def = state.defense[i];
-        const bool isCtrlDef = (!state.playerOnOffense && static_cast<int>(i) == state.controlledDefenseIndex);
-        const bool isDefDiving = (isCtrlDef && state.diveTimer > 0.0f);
+        int humanSlot = -1;
+        for (int s = 0; s < state.localPlayerCount; ++s) {
+            if (state.localDefenseSlot[static_cast<size_t>(s)] == static_cast<int>(i)) {
+                humanSlot = s;
+                break;
+            }
+        }
+        const bool isCtrlDef = (humanSlot >= 0);
+        const bool isDefDiving = (isCtrlDef && static_cast<int>(i) == state.controlledDefenseIndex && state.diveTimer > 0.0f);
         drawFootballPlayerSprite(
             r, def, defNums[i],
             opp.r, opp.g, opp.b,
             248, 250, 252,
             isCtrlDef, isDefDiving, false, false, false, false,
             shakeX, shakeY, ticks);
+        if (humanSlot >= 0 && state.localPlayerCount > 1) {
+            char pTag[16];
+            std::snprintf(pTag, sizeof(pTag), "P%d", humanSlot + 1);
+            const auto& sc = kSlotColors[static_cast<size_t>(humanSlot)];
+            drawText(r, static_cast<int>(def.x) + shakeX - 7,
+                     static_cast<int>(def.y - def.z) + shakeY - 36, 1, pTag, sc.r, sc.g, sc.b);
+        }
     }
 
     // Offense players (5v5 chunky football sprites)
@@ -1122,10 +1142,18 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
     const std::array<int, 5> offNums{7, 88, 81, 44, 22};
     for (size_t i = 0; i < state.offense.size(); ++i) {
         const auto& off = state.offense[i];
-        const bool isCtrlOff = (state.playerOnOffense && static_cast<int>(i) == state.controlledOffenseIndex);
-        const bool isDiving = (isCtrlOff && state.diveTimer > 0.0f);
-        const bool isSpinning = (isCtrlOff && (state.spinTimer > 0.0f || state.wallJukeTimer > 0.0f));
-        const bool isStiff = (isCtrlOff && state.stiffArmTimer > 0.0f);
+        int humanSlot = -1;
+        for (int s = 0; s < state.localPlayerCount; ++s) {
+            if (state.localOffenseSlot[static_cast<size_t>(s)] == static_cast<int>(i)) {
+                humanSlot = s;
+                break;
+            }
+        }
+        const bool isPrimaryOff = (state.playerOnOffense && static_cast<int>(i) == state.controlledOffenseIndex);
+        const bool isCtrlOff = (humanSlot >= 0) || isPrimaryOff;
+        const bool isDiving = (isPrimaryOff && state.diveTimer > 0.0f);
+        const bool isSpinning = (isPrimaryOff && (state.spinTimer > 0.0f || state.wallJukeTimer > 0.0f));
+        const bool isStiff = (isPrimaryOff && state.stiffArmTimer > 0.0f);
         const bool isThrow = (i == 0 && !state.ball.inFlight && state.ball.carrierIndex == 0 &&
                               state.phase == blitz::GamePhase::LivePlay);
         const bool isCatch = (i > 0 && state.ball.inFlight && state.ball.targetReceiver == static_cast<int>(i));
@@ -1145,6 +1173,14 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
             250, 204, 21,
             isCtrlOff, isDiving, isSpinning, isStiff, isThrow, isCatch || isCelebrating,
             shakeX, shakeY, ticks);
+        if (humanSlot >= 0 && state.localPlayerCount > 1) {
+            char pTag[16];
+            std::snprintf(pTag, sizeof(pTag), "P%d", humanSlot + 1);
+            const auto& sc = kSlotColors[static_cast<size_t>(humanSlot)];
+            drawText(r, static_cast<int>(off.x) + shakeX - 7,
+                     static_cast<int>(off.y - off.z) + shakeY - (showPassPrompts && i > 0 ? 54 : 36),
+                     1, pTag, sc.r, sc.g, sc.b);
+        }
 
         // Pass button prompts above receivers when PreSnap or QB is behind LOS
         if (showPassPrompts && i > 0) {
@@ -1380,7 +1416,7 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
         SDL_SetRenderDrawColor(r, state.playerOnOffense ? 250 : 56, state.playerOnOffense ? 204 : 189, state.playerOnOffense ? 21 : 248, 255);
         SDL_RenderDrawRect(r, &pb);
         if (state.playerOnOffense) {
-            drawText(r, 158, 558, 2, "OFFENSE PLAYBOOK (L/R: SELECT   A/SPACE: SNAP)", 250, 204, 21);
+            drawText(r, 158, 558, 2, "OFFENSE PLAYBOOK (L/R: PLAY  RB/R: AUDIBLE  A: SNAP)", 250, 204, 21);
             const auto& plays = blitz::getOffensePlayTable();
             for (size_t p = 0; p < plays.size(); ++p) {
                 const bool sel = (static_cast<int>(state.selectedOffensePlay) == static_cast<int>(p));
@@ -1598,10 +1634,13 @@ void renderTitleScreen(SDL_Renderer* r, const blitz::GameState& state) {
                  sel ? 250 : 226, sel ? 204 : 232, sel ? 21 : 240);
     }
 
-    char tokBuf[64];
-    std::snprintf(tokBuf, sizeof(tokBuf), "TROPHY TOKENS: %d", state.meta.trophyTokens);
+    char tokBuf[96];
+    const char* modeLabel = (state.localPlayMode == blitz::LocalPlayMode::CouchCoOp) ? "COUCH CO-OP"
+        : ((state.localPlayMode == blitz::LocalPlayMode::CouchVersus) ? "COUCH VERSUS" : "SOLO 1P");
+    std::snprintf(tokBuf, sizeof(tokBuf), "TOKENS: %d  |  LOCAL: %s (%dP)",
+                  state.meta.trophyTokens, modeLabel, state.localPlayerCount);
     drawText(r, std::max(40, safe.x + 20), std::min(670, safe.y + safe.h - 26), 2, tokBuf, 250, 204, 21);
-    drawText(r, 360, std::min(670, safe.y + safe.h - 26), 2, "UP/DOWN: MOVE   A/SPACE: SELECT", 148, 163, 184);
+    drawText(r, 560, std::min(670, safe.y + safe.h - 26), 2, "L/R: MODE  X: 2-4P  A: SELECT", 148, 163, 184);
 }
 
 void renderPauseOverlay(SDL_Renderer* r, const blitz::GameState& state) {
@@ -1712,14 +1751,45 @@ int main(int argc, char* argv[]) {
     if (!renderer) { SDL_DestroyWindow(window); SDL_Quit(); return 1; }
     SDL_RenderSetLogicalSize(renderer, 1280, 720);
 
-    SDL_GameController* controller = nullptr;
-    for (int i = 0; i < SDL_NumJoysticks(); ++i) {
-        if (SDL_IsGameController(i)) { controller = SDL_GameControllerOpen(i); break; }
-    }
+    std::array<SDL_GameController*, blitz::kMaxLocalPlayers> controllers{};
+    std::array<SDL_JoystickID, blitz::kMaxLocalPlayers> controllerIds{-1, -1, -1, -1};
+    auto openControllerSlot = [&](int deviceIndex) -> int {
+        if (!SDL_IsGameController(deviceIndex)) return -1;
+        SDL_GameController* gc = SDL_GameControllerOpen(deviceIndex);
+        if (!gc) return -1;
+        SDL_Joystick* joy = SDL_GameControllerGetJoystick(gc);
+        SDL_JoystickID jid = joy ? SDL_JoystickInstanceID(joy) : -1;
+        for (int s = 0; s < blitz::kMaxLocalPlayers; ++s) {
+            if (controllers[static_cast<size_t>(s)] && controllerIds[static_cast<size_t>(s)] == jid) {
+                SDL_GameControllerClose(gc);
+                return -1;
+            }
+        }
+        for (int s = 0; s < blitz::kMaxLocalPlayers; ++s) {
+            if (!controllers[static_cast<size_t>(s)]) {
+                controllers[static_cast<size_t>(s)] = gc;
+                controllerIds[static_cast<size_t>(s)] = jid;
+                return s;
+            }
+        }
+        SDL_GameControllerClose(gc);
+        return -1;
+    };
+    auto findControllerSlotById = [&](SDL_JoystickID jid) -> int {
+        for (int s = 0; s < blitz::kMaxLocalPlayers; ++s) {
+            if (controllers[static_cast<size_t>(s)] && controllerIds[static_cast<size_t>(s)] == jid) {
+                return s;
+            }
+        }
+        return -1;
+    };
 
     blitz::GameState state{};
-    if (controller) {
-        blitz::onControllerConnected(state);
+    for (int i = 0; i < SDL_NumJoysticks(); ++i) {
+        const int slot = openControllerSlot(i);
+        if (slot >= 0) {
+            blitz::onControllerConnected(state, slot);
+        }
     }
     std::string metaSavePath;
     std::string achievementsPath;
@@ -1736,10 +1806,10 @@ int main(int argc, char* argv[]) {
     audio.init(state.meta.sfxVolume);
 
     bool running = true;
-    bool prevLeftAxis = false;
-    bool prevRightAxis = false;
-    bool prevUpAxis = false;
-    bool prevDownAxis = false;
+    std::array<bool, blitz::kMaxLocalPlayers> prevLeftAxis{};
+    std::array<bool, blitz::kMaxLocalPlayers> prevRightAxis{};
+    std::array<bool, blitz::kMaxLocalPlayers> prevUpAxis{};
+    std::array<bool, blitz::kMaxLocalPlayers> prevDownAxis{};
     uint64_t last = SDL_GetPerformanceCounter();
     const double freq = static_cast<double>(SDL_GetPerformanceFrequency());
 
@@ -1749,7 +1819,7 @@ int main(int argc, char* argv[]) {
         if (dt > 0.05f) dt = 0.05f;
         last = now;
 
-        blitz::InputState input{};
+        std::array<blitz::InputState, blitz::kMaxLocalPlayers> inputs{};
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) running = false;
@@ -1760,81 +1830,90 @@ int main(int argc, char* argv[]) {
             if (e.type == SDL_APP_WILLENTERFOREGROUND || e.type == SDL_APP_DIDENTERFOREGROUND) {
                 blitz::onAppResume(state);
             }
-            if (e.type == SDL_CONTROLLERDEVICEADDED && !controller && SDL_IsGameController(e.cdevice.which)) {
-                controller = SDL_GameControllerOpen(e.cdevice.which);
-                if (controller) {
-                    blitz::onControllerConnected(state);
+            if (e.type == SDL_CONTROLLERDEVICEADDED) {
+                const int slot = openControllerSlot(e.cdevice.which);
+                if (slot >= 0) {
+                    blitz::onControllerConnected(state, slot);
                 }
             }
-            if (e.type == SDL_CONTROLLERDEVICEREMOVED && controller) {
-                SDL_Joystick* joy = SDL_GameControllerGetJoystick(controller);
-                if (joy && SDL_JoystickInstanceID(joy) == e.cdevice.which) {
-                    SDL_GameControllerClose(controller);
-                    controller = nullptr;
-                    blitz::onControllerDisconnected(state);
+            if (e.type == SDL_CONTROLLERDEVICEREMOVED) {
+                const int slot = findControllerSlotById(e.cdevice.which);
+                if (slot >= 0) {
+                    SDL_GameControllerClose(controllers[static_cast<size_t>(slot)]);
+                    controllers[static_cast<size_t>(slot)] = nullptr;
+                    controllerIds[static_cast<size_t>(slot)] = -1;
+                    blitz::onControllerDisconnected(state, slot);
                 }
             }
             if (e.type == SDL_KEYDOWN && !e.key.repeat) {
+                auto& p1 = inputs[0];
                 switch (e.key.keysym.sym) {
-                    case SDLK_ESCAPE: case SDLK_p: input.pausePressed = true; break;
-                    case SDLK_LEFT: case SDLK_a: input.navLeftPressed = true; break;
-                    case SDLK_RIGHT: case SDLK_d: input.navRightPressed = true; break;
-                    case SDLK_UP: case SDLK_w: input.navUpPressed = true; break;
-                    case SDLK_DOWN: case SDLK_s: input.navDownPressed = true; break;
-                    case SDLK_SPACE: case SDLK_RETURN: input.actionAPressed = true; break;
-                    case SDLK_j: case SDLK_1: input.actionXPressed = true; break;
-                    case SDLK_k: case SDLK_2: input.actionBPressed = true; break;
-                    case SDLK_l: case SDLK_e: input.actionYPressed = true; break;
-                    case SDLK_q: case SDLK_f: input.actionLBPressed = true; break;
-                    case SDLK_r: input.actionRBPressed = true; break;
-                    case SDLK_TAB: input.backToDraftPressed = true; break;
+                    case SDLK_ESCAPE: case SDLK_p: p1.pausePressed = true; break;
+                    case SDLK_LEFT: case SDLK_a: p1.navLeftPressed = true; break;
+                    case SDLK_RIGHT: case SDLK_d: p1.navRightPressed = true; break;
+                    case SDLK_UP: case SDLK_w: p1.navUpPressed = true; break;
+                    case SDLK_DOWN: case SDLK_s: p1.navDownPressed = true; break;
+                    case SDLK_SPACE: case SDLK_RETURN: p1.actionAPressed = true; break;
+                    case SDLK_j: case SDLK_1: p1.actionXPressed = true; break;
+                    case SDLK_k: case SDLK_2: p1.actionBPressed = true; break;
+                    case SDLK_l: case SDLK_e: p1.actionYPressed = true; break;
+                    case SDLK_q: case SDLK_f: p1.actionLBPressed = true; break;
+                    case SDLK_r: p1.actionRBPressed = true; break;
+                    case SDLK_TAB: p1.backToDraftPressed = true; break;
                     default: break;
                 }
             }
             if (e.type == SDL_CONTROLLERBUTTONDOWN) {
-                switch (e.cbutton.button) {
-                    case SDL_CONTROLLER_BUTTON_DPAD_LEFT: input.navLeftPressed = true; break;
-                    case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: input.navRightPressed = true; break;
-                    case SDL_CONTROLLER_BUTTON_DPAD_UP: input.navUpPressed = true; break;
-                    case SDL_CONTROLLER_BUTTON_DPAD_DOWN: input.navDownPressed = true; break;
-                    case SDL_CONTROLLER_BUTTON_A: input.actionAPressed = true; break;
-                    case SDL_CONTROLLER_BUTTON_X: input.actionXPressed = true; break;
-                    case SDL_CONTROLLER_BUTTON_B: input.actionBPressed = true; break;
-                    case SDL_CONTROLLER_BUTTON_Y: input.actionYPressed = true; break;
-                    case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: input.actionLBPressed = true; break;
-                    case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: input.actionRBPressed = true; break;
-                    case SDL_CONTROLLER_BUTTON_BACK: input.backToDraftPressed = true; break;
-                    case SDL_CONTROLLER_BUTTON_START: input.pausePressed = true; break;
-                    default: break;
+                const int slot = findControllerSlotById(e.cbutton.which);
+                if (slot >= 0) {
+                    auto& in = inputs[static_cast<size_t>(slot)];
+                    switch (e.cbutton.button) {
+                        case SDL_CONTROLLER_BUTTON_DPAD_LEFT: in.navLeftPressed = true; break;
+                        case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: in.navRightPressed = true; break;
+                        case SDL_CONTROLLER_BUTTON_DPAD_UP: in.navUpPressed = true; break;
+                        case SDL_CONTROLLER_BUTTON_DPAD_DOWN: in.navDownPressed = true; break;
+                        case SDL_CONTROLLER_BUTTON_A: in.actionAPressed = true; break;
+                        case SDL_CONTROLLER_BUTTON_X: in.actionXPressed = true; break;
+                        case SDL_CONTROLLER_BUTTON_B: in.actionBPressed = true; break;
+                        case SDL_CONTROLLER_BUTTON_Y: in.actionYPressed = true; break;
+                        case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: in.actionLBPressed = true; break;
+                        case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: in.actionRBPressed = true; break;
+                        case SDL_CONTROLLER_BUTTON_BACK: in.backToDraftPressed = true; break;
+                        case SDL_CONTROLLER_BUTTON_START: in.pausePressed = true; break;
+                        default: break;
+                    }
                 }
             }
         }
 
         const uint8_t* keys = SDL_GetKeyboardState(nullptr);
-        if (keys[SDL_SCANCODE_A] || keys[SDL_SCANCODE_LEFT]) input.moveX -= 1.0f;
-        if (keys[SDL_SCANCODE_D] || keys[SDL_SCANCODE_RIGHT]) input.moveX += 1.0f;
-        if (keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP]) input.moveY -= 1.0f;
-        if (keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN]) input.moveY += 1.0f;
-        if (keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT]) input.turboHeld = true;
+        if (keys[SDL_SCANCODE_A] || keys[SDL_SCANCODE_LEFT]) inputs[0].moveX -= 1.0f;
+        if (keys[SDL_SCANCODE_D] || keys[SDL_SCANCODE_RIGHT]) inputs[0].moveX += 1.0f;
+        if (keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP]) inputs[0].moveY -= 1.0f;
+        if (keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN]) inputs[0].moveY += 1.0f;
+        if (keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT]) inputs[0].turboHeld = true;
 
-        if (controller) {
-            const float ax = SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_LEFTX) / 32767.0f;
-            const float ay = SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_LEFTY) / 32767.0f;
+        for (int s = 0; s < blitz::kMaxLocalPlayers; ++s) {
+            SDL_GameController* gc = controllers[static_cast<size_t>(s)];
+            if (!gc) continue;
+            auto& in = inputs[static_cast<size_t>(s)];
+            const float ax = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTX) / 32767.0f;
+            const float ay = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTY) / 32767.0f;
             float dzX = 0.0f;
             float dzY = 0.0f;
             blitz::applyRadialDeadzone(ax, ay, state.meta.stickDeadzone, dzX, dzY);
             if (std::fabs(dzX) > 0.0f || std::fabs(dzY) > 0.0f) {
-                input.moveX = dzX;
-                input.moveY = dzY;
+                in.moveX = dzX;
+                in.moveY = dzY;
             }
-            if (SDL_GameControllerGetButton(controller, SDL_CONTROLLER_BUTTON_DPAD_LEFT)) input.moveX = -1.0f;
-            if (SDL_GameControllerGetButton(controller, SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) input.moveX = 1.0f;
-            if (SDL_GameControllerGetButton(controller, SDL_CONTROLLER_BUTTON_DPAD_UP)) input.moveY = -1.0f;
-            if (SDL_GameControllerGetButton(controller, SDL_CONTROLLER_BUTTON_DPAD_DOWN)) input.moveY = 1.0f;
+            if (SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_DPAD_LEFT)) in.moveX = -1.0f;
+            if (SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) in.moveX = 1.0f;
+            if (SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_DPAD_UP)) in.moveY = -1.0f;
+            if (SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_DPAD_DOWN)) in.moveY = 1.0f;
 
-            const int16_t rt = SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_TRIGGERRIGHT);
-            if (SDL_GameControllerGetButton(controller, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) || rt > 8000) {
-                input.turboHeld = true;
+            const int16_t rt = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_TRIGGERRIGHT);
+            if (SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) || rt > 8000) {
+                in.turboHeld = true;
             }
 
             // Edge-detect left stick flicks for menu/draft selection
@@ -1842,17 +1921,17 @@ int main(int argc, char* argv[]) {
             const bool rightNow = ax > 0.55f;
             const bool upNow = ay < -0.55f;
             const bool downNow = ay > 0.55f;
-            if (leftNow && !prevLeftAxis) input.navLeftPressed = true;
-            if (rightNow && !prevRightAxis) input.navRightPressed = true;
-            if (upNow && !prevUpAxis) input.navUpPressed = true;
-            if (downNow && !prevDownAxis) input.navDownPressed = true;
-            prevLeftAxis = leftNow;
-            prevRightAxis = rightNow;
-            prevUpAxis = upNow;
-            prevDownAxis = downNow;
+            if (leftNow && !prevLeftAxis[static_cast<size_t>(s)]) in.navLeftPressed = true;
+            if (rightNow && !prevRightAxis[static_cast<size_t>(s)]) in.navRightPressed = true;
+            if (upNow && !prevUpAxis[static_cast<size_t>(s)]) in.navUpPressed = true;
+            if (downNow && !prevDownAxis[static_cast<size_t>(s)]) in.navDownPressed = true;
+            prevLeftAxis[static_cast<size_t>(s)] = leftNow;
+            prevRightAxis[static_cast<size_t>(s)] = rightNow;
+            prevUpAxis[static_cast<size_t>(s)] = upNow;
+            prevDownAxis[static_cast<size_t>(s)] = downNow;
         }
 
-        blitz::stepGame(state, input, dt);
+        blitz::stepGame(state, inputs, dt);
         if (state.quitRequested) {
             running = false;
         }
@@ -1862,9 +1941,13 @@ int main(int argc, char* argv[]) {
             state.pendingSfxMask = 0;
         }
         if (state.pendingRumbleMs > 0) {
-            if (controller && state.meta.rumbleEnabled) {
-                SDL_GameControllerRumble(controller, state.pendingRumbleLow,
-                                         state.pendingRumbleHigh, state.pendingRumbleMs);
+            if (state.meta.rumbleEnabled) {
+                for (int s = 0; s < blitz::kMaxLocalPlayers; ++s) {
+                    if (controllers[static_cast<size_t>(s)]) {
+                        SDL_GameControllerRumble(controllers[static_cast<size_t>(s)], state.pendingRumbleLow,
+                                                 state.pendingRumbleHigh, state.pendingRumbleMs);
+                    }
+                }
             }
             state.pendingRumbleLow = 0;
             state.pendingRumbleHigh = 0;
@@ -1892,7 +1975,9 @@ int main(int argc, char* argv[]) {
     }
 
     audio.shutdown();
-    if (controller) SDL_GameControllerClose(controller);
+    for (auto* gc : controllers) {
+        if (gc) SDL_GameControllerClose(gc);
+    }
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
     SDL_Quit();
