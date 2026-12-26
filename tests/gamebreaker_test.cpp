@@ -46,5 +46,18 @@ int main() {
     blitz::finishPlay(state, blitz::PlayOutcome::Touchdown, 100.0f);
     assert(state.scoreOffense == 14); // 7 * 2x Gamebreaker!
 
+    // 4. Lateral pitch pass to trailing teammate
+    blitz::startNewDrive(state, 20.0f);
+    blitz::stepGame(state, snap, 1.0f / 60.0f);
+    state.offense[0].x = blitz::yardToX(35.0f); // Past LOS
+    state.offense[4].x = blitz::yardToX(31.0f); // Trailing RB
+    state.offense[4].y = state.offense[0].y + 20.0f;
+    blitz::InputState lateral{};
+    lateral.actionRBPressed = true;
+    blitz::stepGame(state, lateral, 1.0f / 60.0f);
+    assert(state.ball.inFlight == true);
+    assert(state.ball.targetReceiver == 4);
+    assert((state.pendingSfxMask & (1u << static_cast<uint8_t>(blitz::SfxId::LateralPitch))) != 0u);
+
     return 0;
 }

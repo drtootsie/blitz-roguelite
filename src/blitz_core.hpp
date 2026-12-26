@@ -277,7 +277,9 @@ enum class SfxId : uint8_t {
     PassThrow = 5,
     Catch = 6,
     TouchdownHorn = 7,
-    Count = 8
+    LateralPitch = 8,
+    GamebreakerChime = 9,
+    Count = 10
 };
 
 struct SafeZoneRect {
@@ -823,6 +825,7 @@ struct InputState {
     bool actionBPressed = false;  // Pass WR2 / Wall-Juke or Spin Move / Back
     bool actionYPressed = false;  // Signature ability / Achievements
     bool actionLBPressed = false; // Pass TE3 / Hurdle
+    bool actionRBPressed = false; // Lateral Pitch Pass
     bool navLeftPressed = false;
     bool navRightPressed = false;
     bool navUpPressed = false;
@@ -1917,9 +1920,43 @@ inline bool activateGamebreaker(GameState& state) {
     state.turboMeter = 100.0f;
     state.screenShakeTimer = 0.25f;
     showCallout(state, "GAMEBREAKER! 2X PTS!", 1.8f);
-    emitSfx(state, SfxId::TouchdownHorn);
+    emitSfx(state, SfxId::GamebreakerChime);
     emitSfx(state, SfxId::CrowdCheer);
     emitRumble(state, 0xD000, 0xFFFF, 280);
+    return true;
+}
+
+inline bool triggerLateralPitch(GameState& state) {
+    if (state.phase != GamePhase::LivePlay || state.ball.inFlight || state.ball.carrierIndex < 0) {
+        return false;
+    }
+    const auto& carrier = state.offense[state.ball.carrierIndex];
+    int bestMate = -1;
+    float bestDist = 1e9f;
+    for (int i = 0; i < kPlayersPerSide; ++i) {
+        if (i == state.ball.carrierIndex) continue;
+        if (state.offense[i].x <= carrier.x + 12.0f) {
+            const float d = std::hypot(state.offense[i].x - carrier.x, state.offense[i].y - carrier.y);
+            if (d < bestDist) {
+                bestDist = d;
+                bestMate = i;
+            }
+        }
+    }
+    if (bestMate < 0) return false;
+    const auto& target = state.offense[bestMate];
+    const float dx = target.x - carrier.x;
+    const float dy = target.y - carrier.y;
+    const float dist = std::max(1.0f, std::hypot(dx, dy));
+    state.ball.inFlight = true;
+    state.ball.carrierIndex = -1;
+    state.ball.targetReceiver = bestMate;
+    state.ball.flightTimer = 0.0f;
+    state.ball.maxFlightTime = std::clamp(dist / 520.0f + 0.30f, 0.35f, 0.90f);
+    state.ball.vx = (dx / dist) * 520.0f;
+    state.ball.vy = (dy / dist) * 520.0f;
+    showCallout(state, "LATERAL PITCH!", 1.1f);
+    emitSfx(state, SfxId::LateralPitch);
     return true;
 }
 
@@ -3194,7 +3231,9 @@ inline void stepGame(GameState& state, const InputState& rawInput, float dt) {
             throwPassToReceiver(state, bestWr);
         }
     } else if (isCarrierPastScrimmageOrReceiver(state)) {
-        if (input.actionBPressed) {
+        if (input.actionRBPressed) {
+            triggerLateralPitch(state);
+        } else if (input.actionBPressed) {
             triggerWallJukeOrSpin(state);
         } else if (input.actionXPressed) {
             triggerStiffArm(state);
@@ -3396,8 +3435,8 @@ inline void stepGame(GameState& state, const InputState& rawInput, float dt) {
             catchRadius *= 1.15f;
         }
 
-        // Check catch by receivers
-        for (int i = 1; i < static_cast<int>(state.offense.size()); ++i) {
+        // Check catch by receivers (0..4 so lateral pitches back to QB also work)
+        for (int i = 0; i < static_cast<int>(state.offense.size()); ++i) {
             const bool isDivingCatcher = (state.divingCatchActive &&
                                           i == state.controlledOffenseIndex &&
                                           state.diveTimer > 0.0f);
