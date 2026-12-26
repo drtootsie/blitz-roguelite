@@ -1023,6 +1023,15 @@ struct GameState {
     int offensePlayRepeatCount = 0;
     OffensePlayId aiSelectedOffensePlay = OffensePlayId::DaBomb;
     float aiThrowTimer = 0.0f;
+
+    // Visuals & Juice: Dynamic Arcade Camera & Impact VFX
+    float camFocusX = 640.0f;
+    float camFocusY = 360.0f;
+    float camZoom = 1.0f;
+    float hitStopTimer = 0.0f;
+    float impactX = 640.0f;
+    float impactY = 360.0f;
+    float impactVfxTimer = 0.0f;
 };
 
 inline void emitSfx(GameState& state, SfxId id) {
@@ -1633,6 +1642,11 @@ inline void setupPreSnapFormation(GameState& state) {
     state.ball.y = state.offense[0].y;
     state.ball.vx = 0.0f;
     state.ball.vy = 0.0f;
+    state.camFocusX = std::clamp(state.ball.x + 80.0f, 320.0f, 960.0f);
+    state.camFocusY = 360.0f;
+    state.camZoom = 1.12f;
+    state.hitStopTimer = 0.0f;
+    state.impactVfxTimer = 0.0f;
 }
 
 inline void startNewDrive(GameState& state, float startYards = 20.0f) {
@@ -2200,6 +2214,10 @@ inline void finishPlay(GameState& state, PlayOutcome outcome, float spotYards) {
             showCallout(state, "CPU TOUCHDOWN!", 1.4f);
         }
         state.screenShakeTimer = 0.35f;
+        state.hitStopTimer = 0.07f;
+        state.impactX = state.ball.x;
+        state.impactY = state.ball.y;
+        state.impactVfxTimer = 0.40f;
         emitSfx(state, SfxId::TouchdownHorn);
         emitSfx(state, SfxId::CrowdCheer);
         emitRumble(state, 0x9000, 0xFFFF, 320);
@@ -2216,6 +2234,10 @@ inline void finishPlay(GameState& state, PlayOutcome outcome, float spotYards) {
             showCallout(state, "FORCED FUMBLE! +3", 1.4f);
         }
         state.screenShakeTimer = 0.35f;
+        state.hitStopTimer = 0.08f;
+        state.impactX = state.ball.x;
+        state.impactY = state.ball.y;
+        state.impactVfxTimer = 0.42f;
         emitSfx(state, SfxId::Whistle);
         emitSfx(state, SfxId::Hit);
         emitRumble(state, 0xE000, 0xB000, 240);
@@ -2282,6 +2304,9 @@ inline void finishPlay(GameState& state, PlayOutcome outcome, float spotYards) {
     emitSfx(state, SfxId::Whistle);
     emitSfx(state, SfxId::Hit);
     emitRumble(state, 0xB000, 0x7000, 180);
+    state.impactX = state.ball.x;
+    state.impactY = state.ball.y;
+    state.impactVfxTimer = 0.32f;
 }
 
 inline void adjustSettingRow(GameState& state, int rowIndex, int delta, bool confirmToggle) {
@@ -2470,6 +2495,32 @@ inline void stepGame(GameState& state, const InputState& rawInput, float dt) {
         if (state.calloutTimer <= 0.0f) {
             state.calloutBanner.clear();
         }
+    }
+    if (state.impactVfxTimer > 0.0f) {
+        state.impactVfxTimer = std::max(0.0f, state.impactVfxTimer - dt);
+    }
+    if (state.hitStopTimer > 0.0f) {
+        state.hitStopTimer = std::max(0.0f, state.hitStopTimer - dt);
+    }
+
+    // Smooth dynamic arcade camera tracking
+    {
+        float targetZoom = 1.04f;
+        float targetX = std::clamp(state.ball.x + (state.playerOnOffense ? 70.0f : -40.0f), 260.0f, 1020.0f);
+        float targetY = std::clamp(state.ball.y, 210.0f, 510.0f);
+        if (state.phase == GamePhase::PreSnap) {
+            targetZoom = 1.12f;
+            targetX = std::clamp(yardToX(state.lineOfScrimmageYards) + 40.0f, 280.0f, 1000.0f);
+            targetY = 360.0f;
+        } else if (state.ball.inFlight) {
+            targetZoom = 1.00f;
+        } else if (state.phase == GamePhase::PlayOver) {
+            targetZoom = (state.lastOutcome == PlayOutcome::Touchdown) ? 1.16f : 1.08f;
+        }
+        const float camLerp = std::min(1.0f, dt * 6.5f);
+        state.camFocusX += (targetX - state.camFocusX) * camLerp;
+        state.camFocusY += (targetY - state.camFocusY) * camLerp;
+        state.camZoom += (targetZoom - state.camZoom) * camLerp;
     }
     stepAchievementToasts(state.achievementStore, dt);
 
