@@ -849,6 +849,14 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
     SDL_SetRenderDrawColor(r, 15, 23, 42, 255);
     SDL_RenderClear(r);
 
+    // Dynamic arcade camera transform for the field/world pass
+    const float camZoom = std::clamp(state.camZoom, 1.0f, 1.20f);
+    const int camOffX = static_cast<int>((640.0f / camZoom) - state.camFocusX);
+    const int camOffY = static_cast<int>((360.0f / camZoom) - state.camFocusY);
+    shakeX += camOffX;
+    shakeY += camOffY;
+    SDL_RenderSetScale(r, camZoom, camZoom);
+
     const auto& spec = blitz::getArchetypeSpec(state.selectedArchetype);
     const auto& stadium = blitz::getStadiumSpec(state.meta.selectedStadium);
     const Uint32 ticks = SDL_GetTicks();
@@ -1130,7 +1138,7 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
         }
     }
 
-    // On-Fire carrier aura
+    // On-Fire / Turbo carrier flame trail
     if ((state.onFireActive || blitz::hasRelic(state, blitz::RelicId::PermanentOnFire)) &&
         !state.ball.inFlight && state.ball.carrierIndex >= 0 && state.playerOnOffense) {
         const auto& c = state.offense[static_cast<size_t>(state.ball.carrierIndex)];
@@ -1142,6 +1150,33 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
         };
         SDL_SetRenderDrawColor(r, 249, 115, 22, 230);
         SDL_RenderDrawRect(r, &fireRing);
+        for (int f = 1; f <= 3; ++f) {
+            SDL_Rect flame{
+                static_cast<int>(c.x) - f * 12 + shakeX,
+                static_cast<int>(c.y - c.z) + ((f % 2 == 0) ? -4 : 3) + shakeY,
+                10 - f * 2, 10 - f * 2
+            };
+            SDL_SetRenderDrawColor(r, 251, (f == 1) ? 146 : 191, 36, 180);
+            SDL_RenderFillRect(r, &flame);
+        }
+    }
+
+    // Impact Shockwave Ring & Big-Hit Sparks
+    if (state.impactVfxTimer > 0.0f) {
+        const float p = 1.0f - std::clamp(state.impactVfxTimer / 0.42f, 0.0f, 1.0f);
+        const int rad = 16 + static_cast<int>(p * 52.0f);
+        const int ix = static_cast<int>(state.impactX) + shakeX;
+        const int iy = static_cast<int>(state.impactY) + shakeY;
+        SDL_SetRenderDrawColor(r, 250, 204, 21, 220);
+        SDL_Rect ring{ix - rad, iy - rad, rad * 2, rad * 2};
+        SDL_RenderDrawRect(r, &ring);
+        SDL_SetRenderDrawColor(r, 249, 115, 22, 240);
+        for (int sp = 0; sp < 4; ++sp) {
+            const int sx = ix + ((sp % 2 == 0) ? rad : -rad);
+            const int sy = iy + ((sp < 2) ? rad / 2 : -rad / 2);
+            SDL_Rect spark{sx - 4, sy - 4, 8, 8};
+            SDL_RenderFillRect(r, &spark);
+        }
     }
 
     // Ball (plus Golden Ball 2x glowing aura)
@@ -1169,6 +1204,9 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
     SDL_RenderFillRect(r, &ballCore);
     SDL_SetRenderDrawColor(r, 248, 250, 252, 255);
     SDL_RenderDrawLine(r, ballRect.x + 4, ballRect.y + 5, ballRect.x + 11, ballRect.y + 5);
+
+    // Reset scale to 1.0 before HUD, Playbook, Tutorial, and Banners
+    SDL_RenderSetScale(r, 1.0f, 1.0f);
 
     // Top HUD (safe-zone scaled)
     const auto safe = blitz::computeSafeZoneRect(1280, 720, state.meta.hudSafeZonePct);
