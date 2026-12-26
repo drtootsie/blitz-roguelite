@@ -1179,6 +1179,32 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
         }
     }
 
+    // Pass Target Ring on turf when ball is in flight
+    if (state.ball.inFlight && state.ball.targetReceiver >= 1 &&
+        state.ball.targetReceiver < static_cast<int>(state.offense.size())) {
+        const auto& tr = state.offense[static_cast<size_t>(state.ball.targetReceiver)];
+        const int pulse = 20 + static_cast<int>((ticks / 60) % 6);
+        SDL_SetRenderDrawColor(r, 250, 204, 21, 210);
+        SDL_Rect tRing{static_cast<int>(tr.x) - pulse + shakeX,
+                       static_cast<int>(tr.y) - pulse / 2 + shakeY,
+                       pulse * 2, pulse};
+        SDL_RenderDrawRect(r, &tRing);
+    }
+
+    // Gamebreaker Golden-Violet Aura
+    if (state.gamebreakerTimer > 0.0f && !state.ball.inFlight && state.ball.carrierIndex >= 0) {
+        const auto& gc = state.offense[static_cast<size_t>(state.ball.carrierIndex)];
+        const int gPad = 24 + static_cast<int>((ticks / 70) % 5);
+        SDL_SetRenderDrawColor(r, 250, 204, 21, 240);
+        SDL_Rect gb1{static_cast<int>(gc.x) - gPad + shakeX,
+                     static_cast<int>(gc.y - gc.z) - gPad + shakeY,
+                     gPad * 2, gPad * 2};
+        SDL_RenderDrawRect(r, &gb1);
+        SDL_SetRenderDrawColor(r, 168, 85, 247, 220);
+        SDL_Rect gb2{gb1.x - 3, gb1.y - 3, gb1.w + 6, gb1.h + 6};
+        SDL_RenderDrawRect(r, &gb2);
+    }
+
     // Ball (plus Golden Ball 2x glowing aura)
     const int ballZ = (!state.ball.inFlight && state.ball.carrierIndex >= 0)
         ? static_cast<int>(state.offense[static_cast<size_t>(state.ball.carrierIndex)].z)
@@ -1208,56 +1234,77 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
     // Reset scale to 1.0 before HUD, Playbook, Tutorial, and Banners
     SDL_RenderSetScale(r, 1.0f, 1.0f);
 
-    // Top HUD (safe-zone scaled)
+    // TV Broadcast Scorebug Bar (safe-zone scaled)
     const auto safe = blitz::computeSafeZoneRect(1280, 720, state.meta.hudSafeZonePct);
     const int hudLeft = std::max(24, safe.x + 16);
-    const int hudTop = std::max(16, safe.y + 4);
+    const int hudTop = std::max(14, safe.y + 4);
     const int hudBottom = std::min(676, safe.y + safe.h - 26);
 
-    char hudBuf[160];
     const int toGo = static_cast<int>(std::max(1.0f, std::round(state.firstDownLineYards - state.lineOfScrimmageYards)));
     const int clkSec = static_cast<int>(std::ceil(std::max(0.0f, state.quarterClockSeconds)));
     const char* qTag = (state.quarter <= 4) ? "Q" : "OT";
-    std::snprintf(hudBuf, sizeof(hudBuf), "%s%d %d:%02d  %s  OFF %d-%d DEF  DN %d&%d  YD %d",
+
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+    SDL_Rect bug{hudLeft, hudTop, std::min(880, safe.w - 32), 28};
+    SDL_SetRenderDrawColor(r, 9, 14, 28, 228);
+    SDL_RenderFillRect(r, &bug);
+    SDL_SetRenderDrawColor(r, 71, 85, 105, 255);
+    SDL_RenderDrawRect(r, &bug);
+    SDL_Rect youChip{bug.x + 3, bug.y + 3, 6, 22};
+    SDL_SetRenderDrawColor(r, spec.r, spec.g, spec.b, 255);
+    SDL_RenderFillRect(r, &youChip);
+
+    char hudBuf[160];
+    std::snprintf(hudBuf, sizeof(hudBuf), "YOU %d - %d %s   %s%d %d:%02d   %s   DN %d&%d   YD %d",
+                  state.scoreOffense, state.scoreDefense, opp.name,
                   qTag, (state.quarter <= 4) ? state.quarter : 1,
                   clkSec / 60, clkSec % 60,
                   state.playerOnOffense ? "OFF" : "DEF",
-                  state.scoreOffense, state.scoreDefense,
                   state.down, toGo,
                   static_cast<int>(std::round(state.lineOfScrimmageYards)));
-    drawText(r, hudLeft, hudTop, 2, hudBuf, 248, 250, 252);
+    drawText(r, hudLeft + 16, hudTop + 6, 2, hudBuf, 248, 250, 252);
 
-    if (state.halftimeChaosTimer > 0.0f && state.activeHalftimeChaos != blitz::HalftimeChaosId::None) {
+    if (state.gamebreakerTimer > 0.0f) {
+        char gbBuf[48];
+        std::snprintf(gbBuf, sizeof(gbBuf), "GAMEBREAKER! %.1fS", state.gamebreakerTimer);
+        drawText(r, hudLeft, hudTop + 34, 2, gbBuf, 250, 204, 21);
+    } else if (state.halftimeChaosTimer > 0.0f && state.activeHalftimeChaos != blitz::HalftimeChaosId::None) {
         const auto& chaos = blitz::getHalftimeChaosSpec(state.activeHalftimeChaos);
         char chaosBuf[96];
         std::snprintf(chaosBuf, sizeof(chaosBuf), "CHAOS: %s (%dS)",
                       chaos.name, static_cast<int>(std::ceil(state.halftimeChaosTimer)));
-        drawText(r, hudLeft, hudTop + 26, 2, chaosBuf, chaos.r, chaos.g, chaos.b);
+        drawText(r, hudLeft, hudTop + 34, 2, chaosBuf, chaos.r, chaos.g, chaos.b);
     } else if (blitz::countOwnedCurses(state) > 0) {
         char curseHud[64];
         std::snprintf(curseHud, sizeof(curseHud), "CURSE PACT ACTIVE (%d)", blitz::countOwnedCurses(state));
-        drawText(r, hudLeft, hudTop + 26, 2, curseHud, 244, 63, 94);
+        drawText(r, hudLeft, hudTop + 34, 2, curseHud, 244, 63, 94);
     } else if (state.onFireActive) {
-        drawText(r, hudLeft, hudTop + 26, 2, "HE IS ON FIRE! (+10 PCT SPD)", 249, 115, 22);
+        drawText(r, hudLeft, hudTop + 34, 2, "HE IS ON FIRE! (+10 PCT SPD)", 249, 115, 22);
     }
 
+    // Loud Announcer Callout Banner
     if (state.calloutTimer > 0.0f && !state.calloutBanner.empty() &&
         state.phase == blitz::GamePhase::LivePlay) {
-        drawText(r, std::min(510, safe.x + safe.w - 300), hudTop + 26, 2, state.calloutBanner.c_str(), 56, 189, 248);
+        SDL_Rect cBan{380, hudTop + 34, 520, 30};
+        SDL_SetRenderDrawColor(r, 15, 23, 42, 235);
+        SDL_RenderFillRect(r, &cBan);
+        SDL_SetRenderDrawColor(r, 250, 204, 21, 255);
+        SDL_RenderDrawRect(r, &cBan);
+        drawText(r, 404, hudTop + 41, 2, state.calloutBanner.c_str(), 250, 204, 21);
     }
 
-    // Archetype + Turbo + Signature HUD (scaled inside safe-zone width)
-    const int barW = (safe.w < 1100) ? 115 : 150;
+    // Archetype + Turbo + Signature + Gamebreaker HUD (scaled inside safe-zone width)
+    const int barW = (safe.w < 1100) ? 95 : 120;
     int hx = hudLeft;
     drawText(r, hx, hudBottom, 2, spec.name, spec.r, spec.g, spec.b);
-    hx += (safe.w < 1100) ? 170 : 195;
+    hx += (safe.w < 1100) ? 160 : 185;
     drawText(r, hx, hudBottom, 2, "TURBO", 226, 232, 240);
-    hx += 75;
+    hx += 70;
     drawStatBar(r, hx, hudBottom, barW, 14, state.turboMeter / 100.0f, 249, 115, 22);
-    hx += barW + 22;
+    hx += barW + 16;
 
     drawText(r, hx, hudBottom, 2, "SIG(Y)", 250, 204, 21);
-    hx += 82;
+    hx += 78;
     const float sigReadyRatio = (spec.signatureCooldown > 0.0f)
         ? 1.0f - (state.signatureCooldown / spec.signatureCooldown)
         : 1.0f;
@@ -1265,11 +1312,16 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
                 state.signatureActiveTimer > 0.0f ? 250 : spec.r,
                 state.signatureActiveTimer > 0.0f ? 204 : spec.g,
                 state.signatureActiveTimer > 0.0f ? 21 : spec.b);
-    hx += (barW - 20) + 18;
+    hx += (barW - 20) + 16;
 
-    if (hx + 280 <= safe.x + safe.w) {
-        drawText(r, hx, hudBottom, 1, "X:STIFF B:SPIN/WALL LB:HURDLE A:DIVE", 148, 163, 184);
-    }
+    const bool gbReady = (state.gamebreakerMeter >= 100.0f || state.gamebreakerTimer > 0.0f);
+    drawText(r, hx, hudBottom, 2, gbReady ? "GB(Y)!" : "GB", gbReady ? 250 : 192, gbReady ? 204 : 132, gbReady ? 21 : 252);
+    hx += gbReady ? 78 : 34;
+    const float gbRatio = (state.gamebreakerTimer > 0.0f)
+        ? (state.gamebreakerTimer / 8.0f)
+        : (state.gamebreakerMeter / 100.0f);
+    drawStatBar(r, hx, hudBottom, barW - 10, 14, gbRatio,
+                gbReady ? 250 : 168, gbReady ? 204 : 85, gbReady ? 21 : 247);
 
     // Center Banners
     if (state.phase == blitz::GamePhase::Halftime) {
