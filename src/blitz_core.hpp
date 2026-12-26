@@ -679,6 +679,141 @@ enum class PlayOutcome : uint8_t {
     FumbleTurnover
 };
 
+enum class OffensePlayId : uint8_t {
+    DaBomb = 0,
+    HailMary,
+    QbSweep,
+    SlantBlitz,
+    Count
+};
+
+struct OffensePlaySpec {
+    OffensePlayId id;
+    const char* name;
+    const char* tag;
+    const char* desc;
+    uint8_t r;
+    uint8_t g;
+    uint8_t b;
+};
+
+inline const std::array<OffensePlaySpec, static_cast<size_t>(OffensePlayId::Count)>& getOffensePlayTable() {
+    static const std::array<OffensePlaySpec, static_cast<size_t>(OffensePlayId::Count)> table{{
+        {OffensePlayId::DaBomb,     "DA BOMB",     "DEEP",  "POST + CORNER + DRAG", 249, 115, 22},
+        {OffensePlayId::HailMary,   "HAIL MARY",   "BOMB",  "ALL STREAK TO ENDZONE", 250, 204, 21},
+        {OffensePlayId::QbSweep,    "QB SWEEP",    "RUN",   "WIDE CLEAROUT + BLOCK", 74, 222, 128},
+        {OffensePlayId::SlantBlitz, "SLANT BLITZ", "QUICK", "FAST SLANTS + SEAM",    56, 189, 248},
+    }};
+    return table;
+}
+
+inline const OffensePlaySpec& getOffensePlaySpec(OffensePlayId id) {
+    const auto idx = static_cast<size_t>(id);
+    const auto& t = getOffensePlayTable();
+    return t[idx < t.size() ? idx : 0];
+}
+
+enum class DefensePlayId : uint8_t {
+    ManBlitz = 0,
+    Cover2Zone,
+    AllOutRush,
+    SpyContain,
+    Count
+};
+
+struct DefensePlaySpec {
+    DefensePlayId id;
+    const char* name;
+    const char* tag;
+    const char* desc;
+    uint8_t r;
+    uint8_t g;
+    uint8_t b;
+};
+
+inline const std::array<DefensePlaySpec, static_cast<size_t>(DefensePlayId::Count)>& getDefensePlayTable() {
+    static const std::array<DefensePlaySpec, static_cast<size_t>(DefensePlayId::Count)> table{{
+        {DefensePlayId::ManBlitz,   "MAN BLITZ",   "BLITZ", "TIGHT MAN + 1 RUSHER",   239, 68, 68},
+        {DefensePlayId::Cover2Zone, "COVER 2",     "ZONE",  "2 DEEP SAFETIES",        56, 189, 248},
+        {DefensePlayId::AllOutRush, "ALL-OUT RUSH","HEAVY", "3 RUSHERS AT QB",        249, 115, 22},
+        {DefensePlayId::SpyContain, "SPY CONTAIN", "SPY",   "CONTAIN QB SCRAMBLES",   168, 85, 247},
+    }};
+    return table;
+}
+
+inline const DefensePlaySpec& getDefensePlaySpec(DefensePlayId id) {
+    const auto idx = static_cast<size_t>(id);
+    const auto& t = getDefensePlayTable();
+    return t[idx < t.size() ? idx : 0];
+}
+
+inline void getReceiverRouteDir(OffensePlayId play, int receiverIdx, float elapsed, float& outDirX, float& outDirY) {
+    float dirX = 1.0f;
+    float dirY = 0.0f;
+    switch (play) {
+        case OffensePlayId::DaBomb:
+            if (receiverIdx == 1) {
+                dirY = (elapsed > 1.0f) ? 0.42f : -0.10f; // WR1 deep post
+            } else if (receiverIdx == 2) {
+                dirY = (elapsed > 1.0f) ? 0.48f : -0.22f; // WR2 deep corner/out
+            } else if (receiverIdx == 3) {
+                dirX = (elapsed > 0.55f) ? 0.72f : 0.90f;
+                dirY = (elapsed > 0.55f) ? 0.68f : 0.0f; // TE drag across middle
+            } else {
+                dirX = (elapsed > 0.50f) ? 0.92f : 0.35f;
+                dirY = (elapsed > 0.50f) ? 0.25f : 0.65f; // RB wheel
+            }
+            break;
+        case OffensePlayId::HailMary:
+            if (receiverIdx == 1) {
+                dirY = (elapsed > 1.35f) ? 0.22f : -0.05f;
+            } else if (receiverIdx == 2) {
+                dirY = (elapsed > 1.35f) ? -0.22f : 0.05f;
+            } else if (receiverIdx == 3) {
+                dirY = (elapsed > 1.25f) ? -0.12f : 0.12f;
+            } else {
+                dirX = (elapsed > 0.65f) ? 0.95f : 0.25f;
+                dirY = (elapsed > 0.65f) ? -0.20f : -0.50f;
+            }
+            break;
+        case OffensePlayId::QbSweep:
+            if (receiverIdx == 1) {
+                dirY = -0.18f; // Clear out top
+            } else if (receiverIdx == 2) {
+                dirX = 0.85f;
+                dirY = -0.35f; // Crackback / clear
+            } else if (receiverIdx == 3) {
+                dirX = (elapsed > 0.45f) ? 0.88f : 0.65f;
+                dirY = (elapsed > 0.45f) ? 0.35f : 0.55f; // Lead block / flat
+            } else {
+                dirX = 0.60f;
+                dirY = (elapsed > 0.5f) ? 0.55f : 0.80f; // RB lead outside
+            }
+            break;
+        case OffensePlayId::SlantBlitz:
+        default:
+            if (receiverIdx == 1) {
+                dirY = (elapsed > 0.35f) ? 0.65f : 0.05f; // Quick slant in
+            } else if (receiverIdx == 2) {
+                dirY = (elapsed > 0.35f) ? -0.65f : -0.05f; // Quick slant in
+            } else if (receiverIdx == 3) {
+                dirY = (elapsed > 0.65f) ? -0.18f : 0.05f; // TE seam
+            } else {
+                dirX = (elapsed > 0.40f) ? 0.80f : 0.20f;
+                dirY = (elapsed > 0.40f) ? 0.45f : 0.85f; // RB swing
+            }
+            break;
+    }
+    const float n = std::hypot(dirX, dirY);
+    if (n > 1e-5f) {
+        outDirX = dirX / n;
+        outDirY = dirY / n;
+    } else {
+        outDirX = 1.0f;
+        outDirY = 0.0f;
+    }
+}
+
 struct InputState {
     float moveX = 0.0f;
     float moveY = 0.0f;
@@ -770,6 +905,7 @@ struct MetaProfile {
     bool rumbleEnabled = true;
     float stickDeadzone = 0.20f; // 0.10..0.40
     int hudSafeZonePct = 5;     // 0..10%
+    bool tutorialEnabled = true;
 };
 
 struct GameState {
@@ -871,6 +1007,11 @@ struct GameState {
 
     // Achievements Step 1: JSON Save Store & Toast Banner
     AchievementStore achievementStore{};
+
+    // Playtest v1 UX: Playbook & Tutorial
+    OffensePlayId selectedOffensePlay = OffensePlayId::DaBomb;
+    DefensePlayId selectedDefensePlay = DefensePlayId::ManBlitz;
+    bool tutorialDismissedThisRun = false;
 };
 
 inline void emitSfx(GameState& state, SfxId id) {
@@ -1057,6 +1198,7 @@ inline std::string serializeMetaProfile(const MetaProfile& meta) {
     oss << "rumble_enabled=" << (meta.rumbleEnabled ? 1 : 0) << "\n";
     oss << "stick_deadzone_pct=" << static_cast<int>(std::round(std::clamp(meta.stickDeadzone, 0.10f, 0.40f) * 100.0f)) << "\n";
     oss << "hud_safe_zone_pct=" << std::clamp(meta.hudSafeZonePct, 0, 10) << "\n";
+    oss << "tutorial_enabled=" << (meta.tutorialEnabled ? 1 : 0) << "\n";
     return oss.str();
 }
 
@@ -1125,6 +1267,8 @@ inline bool deserializeMetaProfile(const std::string& data, MetaProfile& outMeta
                 parsed.stickDeadzone = static_cast<float>(pct) / 100.0f;
             } else if (key == "hud_safe_zone_pct") {
                 parsed.hudSafeZonePct = std::clamp(std::stoi(val), 0, 10);
+            } else if (key == "tutorial_enabled") {
+                parsed.tutorialEnabled = (std::stoi(val) != 0);
             }
         } catch (...) {
             // Ignore malformed numeric fields while keeping valid ones
@@ -1415,11 +1559,25 @@ inline void setupPreSnapFormation(GameState& state) {
     const float midY = (kFieldTopY + kFieldBottomY) * 0.5f;
 
     // 5v5 Offense: 0 = Captain/QB, 1 = WR1 (top), 2 = WR2 (bottom), 3 = TE/Slot, 4 = RB
-    state.offense[0] = PlayerEntity{clampFieldX(losX - 48.0f), midY, 0.0f, 0.0f, 17.0f, 0.0f, true, true, 0, 0.0f};
-    state.offense[1] = PlayerEntity{clampFieldX(losX - 14.0f), midY - 140.0f, 0.0f, 0.0f, 15.0f, 0.0f, true, false, 1, 0.0f};
-    state.offense[2] = PlayerEntity{clampFieldX(losX - 14.0f), midY + 140.0f, 0.0f, 0.0f, 15.0f, 0.0f, true, false, 2, 0.0f};
-    state.offense[3] = PlayerEntity{clampFieldX(losX - 18.0f), midY - 68.0f, 0.0f, 0.0f, 16.0f, 0.0f, true, false, 3, 0.0f};
-    state.offense[4] = PlayerEntity{clampFieldX(losX - 32.0f), midY + 68.0f, 0.0f, 0.0f, 16.0f, 0.0f, true, false, 4, 0.0f};
+    if (state.selectedOffensePlay == OffensePlayId::QbSweep) {
+        state.offense[0] = PlayerEntity{clampFieldX(losX - 42.0f), midY + 18.0f, 0.0f, 0.0f, 17.0f, 0.0f, true, true, 0, 0.0f};
+        state.offense[1] = PlayerEntity{clampFieldX(losX - 14.0f), midY - 145.0f, 0.0f, 0.0f, 15.0f, 0.0f, true, false, 1, 0.0f};
+        state.offense[2] = PlayerEntity{clampFieldX(losX - 14.0f), midY + 125.0f, 0.0f, 0.0f, 15.0f, 0.0f, true, false, 2, 0.0f};
+        state.offense[3] = PlayerEntity{clampFieldX(losX - 18.0f), midY + 46.0f, 0.0f, 0.0f, 16.0f, 0.0f, true, false, 3, 0.0f};
+        state.offense[4] = PlayerEntity{clampFieldX(losX - 28.0f), midY + 86.0f, 0.0f, 0.0f, 16.0f, 0.0f, true, false, 4, 0.0f};
+    } else if (state.selectedOffensePlay == OffensePlayId::SlantBlitz) {
+        state.offense[0] = PlayerEntity{clampFieldX(losX - 42.0f), midY, 0.0f, 0.0f, 17.0f, 0.0f, true, true, 0, 0.0f};
+        state.offense[1] = PlayerEntity{clampFieldX(losX - 14.0f), midY - 125.0f, 0.0f, 0.0f, 15.0f, 0.0f, true, false, 1, 0.0f};
+        state.offense[2] = PlayerEntity{clampFieldX(losX - 14.0f), midY + 125.0f, 0.0f, 0.0f, 15.0f, 0.0f, true, false, 2, 0.0f};
+        state.offense[3] = PlayerEntity{clampFieldX(losX - 16.0f), midY - 56.0f, 0.0f, 0.0f, 16.0f, 0.0f, true, false, 3, 0.0f};
+        state.offense[4] = PlayerEntity{clampFieldX(losX - 30.0f), midY + 56.0f, 0.0f, 0.0f, 16.0f, 0.0f, true, false, 4, 0.0f};
+    } else {
+        state.offense[0] = PlayerEntity{clampFieldX(losX - 48.0f), midY, 0.0f, 0.0f, 17.0f, 0.0f, true, true, 0, 0.0f};
+        state.offense[1] = PlayerEntity{clampFieldX(losX - 14.0f), midY - 140.0f, 0.0f, 0.0f, 15.0f, 0.0f, true, false, 1, 0.0f};
+        state.offense[2] = PlayerEntity{clampFieldX(losX - 14.0f), midY + 140.0f, 0.0f, 0.0f, 15.0f, 0.0f, true, false, 2, 0.0f};
+        state.offense[3] = PlayerEntity{clampFieldX(losX - 18.0f), midY - 68.0f, 0.0f, 0.0f, 16.0f, 0.0f, true, false, 3, 0.0f};
+        state.offense[4] = PlayerEntity{clampFieldX(losX - 32.0f), midY + 68.0f, 0.0f, 0.0f, 16.0f, 0.0f, true, false, 4, 0.0f};
+    }
 
     // 5v5 Defense: 0 = Rush LB, 1 = CB1, 2 = CB2, 3 = Free Safety, 4 = Strong LB
     state.defense[0] = PlayerEntity{clampFieldX(losX + 42.0f), midY, 0.0f, 0.0f, 17.0f, 0.0f, false, false, 0, 0.0f};
@@ -2070,6 +2228,9 @@ inline void adjustSettingRow(GameState& state, int rowIndex, int delta, bool con
         const int next = std::clamp(state.meta.hudSafeZonePct + delta, 0, 10);
         changed = (next != state.meta.hudSafeZonePct);
         state.meta.hudSafeZonePct = next;
+    } else if (rowIndex == 4 && (delta != 0 || confirmToggle)) {
+        state.meta.tutorialEnabled = !state.meta.tutorialEnabled;
+        changed = true;
     }
     if (changed) {
         state.metaDirty = true;
@@ -2136,15 +2297,15 @@ inline void stepGame(GameState& state, const InputState& rawInput, float dt) {
     if (state.phase == GamePhase::Title) {
         if (state.titleSettingsOpen) {
             if (input.navUpPressed) {
-                state.titleSettingsCursor = (state.titleSettingsCursor + 4) % 5;
+                state.titleSettingsCursor = (state.titleSettingsCursor + 5) % 6;
                 emitSfx(state, SfxId::MenuMove);
             }
             if (input.navDownPressed) {
-                state.titleSettingsCursor = (state.titleSettingsCursor + 1) % 5;
+                state.titleSettingsCursor = (state.titleSettingsCursor + 1) % 6;
                 emitSfx(state, SfxId::MenuMove);
             }
             const int delta = (input.navRightPressed ? 1 : 0) - (input.navLeftPressed ? 1 : 0);
-            if (state.titleSettingsCursor < 4) {
+            if (state.titleSettingsCursor < 5) {
                 adjustSettingRow(state, state.titleSettingsCursor, delta, input.actionAPressed);
             } else if (input.actionAPressed) {
                 state.titleSettingsOpen = false;
@@ -2193,20 +2354,20 @@ inline void stepGame(GameState& state, const InputState& rawInput, float dt) {
             return;
         }
         if (input.navUpPressed) {
-            state.pauseCursor = (state.pauseCursor + 5) % 6;
+            state.pauseCursor = (state.pauseCursor + 6) % 7;
             emitSfx(state, SfxId::MenuMove);
         }
         if (input.navDownPressed) {
-            state.pauseCursor = (state.pauseCursor + 1) % 6;
+            state.pauseCursor = (state.pauseCursor + 1) % 7;
             emitSfx(state, SfxId::MenuMove);
         }
         const int delta = (input.navRightPressed ? 1 : 0) - (input.navLeftPressed ? 1 : 0);
         if (state.pauseCursor == 0 && input.actionAPressed) {
             state.phase = state.pausedFromPhase;
             emitSfx(state, SfxId::MenuConfirm);
-        } else if (state.pauseCursor >= 1 && state.pauseCursor <= 4) {
+        } else if (state.pauseCursor >= 1 && state.pauseCursor <= 5) {
             adjustSettingRow(state, state.pauseCursor - 1, delta, input.actionAPressed);
-        } else if (state.pauseCursor == 5 && input.actionAPressed) {
+        } else if (state.pauseCursor == 6 && input.actionAPressed) {
             state.titleCursor = 0;
             state.titleSettingsOpen = false;
             state.phase = GamePhase::Title;
@@ -2355,6 +2516,24 @@ inline void stepGame(GameState& state, const InputState& rawInput, float dt) {
     }
 
     if (state.phase == GamePhase::PreSnap) {
+        if (input.navLeftPressed || input.navUpPressed) {
+            const int cnt = static_cast<int>(OffensePlayId::Count);
+            const int next = (static_cast<int>(state.selectedOffensePlay) + cnt - 1) % cnt;
+            state.selectedOffensePlay = static_cast<OffensePlayId>(next);
+            setupPreSnapFormation(state);
+            emitSfx(state, SfxId::MenuMove);
+        }
+        if (input.navRightPressed || input.navDownPressed) {
+            const int cnt = static_cast<int>(OffensePlayId::Count);
+            const int next = (static_cast<int>(state.selectedOffensePlay) + 1) % cnt;
+            state.selectedOffensePlay = static_cast<OffensePlayId>(next);
+            setupPreSnapFormation(state);
+            emitSfx(state, SfxId::MenuMove);
+        }
+        if (input.actionYPressed) {
+            state.tutorialDismissedThisRun = !state.tutorialDismissedThisRun;
+            emitSfx(state, SfxId::MenuMove);
+        }
         if (input.actionAPressed) {
             state.phase = GamePhase::LivePlay;
             state.playElapsed = 0.0f;
@@ -2708,19 +2887,7 @@ inline void stepGame(GameState& state, const InputState& rawInput, float dt) {
         if (i == state.controlledOffenseIndex) continue;
         float dirX = 1.0f;
         float dirY = 0.0f;
-        if (i == 1) {
-            dirY = (state.playElapsed > 1.1f) ? 0.35f : -0.15f;
-        } else if (i == 2) {
-            dirY = (state.playElapsed > 1.1f) ? -0.35f : 0.15f;
-        } else if (i == 3) {
-            dirY = (state.playElapsed > 0.9f) ? 0.25f : -0.08f;
-        } else {
-            dirX = (state.playElapsed > 0.45f) ? 0.90f : 0.35f;
-            dirY = (state.playElapsed > 0.45f) ? 0.30f : 0.55f;
-        }
-        const float n = std::hypot(dirX, dirY);
-        dirX /= n;
-        dirY /= n;
+        getReceiverRouteDir(state.selectedOffensePlay, i, state.playElapsed, dirX, dirY);
         wr.vx = dirX * wrSpeed;
         wr.vy = dirY * wrSpeed;
         wr.x = clampFieldX(wr.x + wr.vx * dt);

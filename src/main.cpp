@@ -805,6 +805,52 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
     SDL_SetRenderDrawColor(r, 226, 232, 240, 255);
     SDL_RenderDrawRect(r, &field);
 
+    // Pre-snap receiver route lines on the turf
+    if (state.phase == blitz::GamePhase::PreSnap) {
+        const std::array<SDL_Color, 4> routeColors{{
+            {56, 189, 248, 255},  // WR1 (X) - cyan
+            {248, 113, 113, 255}, // WR2 (B) - coral
+            {250, 204, 21, 255},  // TE  (LB) - gold
+            {74, 222, 128, 255}   // RB  (A) - green
+        }};
+        for (int i = 1; i < static_cast<int>(state.offense.size()); ++i) {
+            const auto& col = routeColors[static_cast<size_t>(i - 1)];
+            SDL_SetRenderDrawColor(r, col.r, col.g, col.b, 220);
+            float px = state.offense[static_cast<size_t>(i)].x;
+            float py = state.offense[static_cast<size_t>(i)].y;
+            const float stepDt = 0.25f;
+            const float wrSpd = 275.0f;
+            float lastDx = 1.0f;
+            float lastDy = 0.0f;
+            for (int step = 0; step < 8; ++step) {
+                float dx = 1.0f;
+                float dy = 0.0f;
+                blitz::getReceiverRouteDir(state.selectedOffensePlay, i, static_cast<float>(step) * stepDt, dx, dy);
+                const float nx = blitz::clampFieldX(px + dx * wrSpd * stepDt);
+                const float ny = blitz::clampFieldY(py + dy * wrSpd * stepDt);
+                if (step % 2 == 0 || step >= 5) {
+                    SDL_RenderDrawLine(r, static_cast<int>(px) + shakeX, static_cast<int>(py) + shakeY,
+                                       static_cast<int>(nx) + shakeX, static_cast<int>(ny) + shakeY);
+                    SDL_RenderDrawLine(r, static_cast<int>(px) + shakeX, static_cast<int>(py) + shakeY + 1,
+                                       static_cast<int>(nx) + shakeX, static_cast<int>(ny) + shakeY + 1);
+                }
+                px = nx;
+                py = ny;
+                lastDx = dx;
+                lastDy = dy;
+            }
+            // Route arrowhead tip
+            const int tipX = static_cast<int>(px) + shakeX;
+            const int tipY = static_cast<int>(py) + shakeY;
+            const int ax1 = tipX - static_cast<int>(lastDx * 9.0f - lastDy * 6.0f);
+            const int ay1 = tipY - static_cast<int>(lastDy * 9.0f + lastDx * 6.0f);
+            const int ax2 = tipX - static_cast<int>(lastDx * 9.0f + lastDy * 6.0f);
+            const int ay2 = tipY - static_cast<int>(lastDy * 9.0f - lastDx * 6.0f);
+            SDL_RenderDrawLine(r, tipX, tipY, ax1, ay1);
+            SDL_RenderDrawLine(r, tipX, tipY, ax2, ay2);
+        }
+    }
+
     // Wall-Run neon sideline trail when hugging wall with turbo
     if (state.wallRunActive && state.ball.carrierIndex >= 0) {
         const auto& carrier = state.offense[state.ball.carrierIndex];
@@ -839,7 +885,8 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
 
     // Offense players (5v5)
     const float losXf = blitz::yardToX(state.lineOfScrimmageYards);
-    const bool showPassPrompts = (state.phase == blitz::GamePhase::LivePlay &&
+    const bool showPassPrompts = (state.phase == blitz::GamePhase::PreSnap) ||
+                                 (state.phase == blitz::GamePhase::LivePlay &&
                                   !state.ball.inFlight && state.ball.carrierIndex == 0 &&
                                   state.offense[0].x < losXf);
     for (size_t i = 0; i < state.offense.size(); ++i) {
@@ -883,10 +930,16 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
             SDL_RenderFillRect(r, &pr);
         }
 
-        // Pass button prompts above receivers when QB is behind LOS
+        // Pass button prompts above receivers when PreSnap or QB is behind LOS
         if (showPassPrompts && i > 0) {
             const char* tag = (i == 1) ? "X" : ((i == 2) ? "B" : ((i == 3) ? "LB" : "A"));
-            drawText(r, pr.x + 6, pr.y - 18, 2, tag, 250, 204, 21);
+            const int pillW = (i == 3) ? 28 : 20;
+            SDL_Rect pill{pr.x + pr.w / 2 - pillW / 2, pr.y - 24, pillW, 18};
+            SDL_SetRenderDrawColor(r, 15, 23, 42, 235);
+            SDL_RenderFillRect(r, &pill);
+            SDL_SetRenderDrawColor(r, 250, 204, 21, 255);
+            SDL_RenderDrawRect(r, &pill);
+            drawText(r, pill.x + 4, pill.y + 3, 2, tag, 250, 204, 21);
         }
     }
 
@@ -974,10 +1027,41 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
         drawText(r, 330, 368, 2, chaos.desc, 226, 232, 240);
         drawText(r, 360, 412, 2, "PRESS A / SPACE TO KICK OFF", 74, 222, 128);
     } else if (state.phase == blitz::GamePhase::PreSnap) {
-        SDL_Rect banner{350, 320, 580, 64};
-        SDL_SetRenderDrawColor(r, 15, 23, 42, 220);
-        SDL_RenderFillRect(r, &banner);
-        drawText(r, 388, 344, 2, "PRESS A / SPACE TO SNAP BALL", 250, 204, 21);
+        // Optional First-Drive Tutorial Overlay
+        if (state.meta.tutorialEnabled && !state.tutorialDismissedThisRun) {
+            SDL_Rect tut{870, 96, 376, 156};
+            SDL_SetRenderDrawColor(r, 15, 23, 42, 232);
+            SDL_RenderFillRect(r, &tut);
+            SDL_SetRenderDrawColor(r, 56, 189, 248, 255);
+            SDL_RenderDrawRect(r, &tut);
+            drawText(r, 886, 108, 2, "QUICK CONTROLS (Y: HIDE)", 56, 189, 248);
+            drawText(r, 886, 136, 1, "L-STICK : MOVE   RT/SHIFT : TURBO", 226, 232, 240);
+            drawText(r, 886, 156, 1, "L/R     : PICK PLAY   A   : SNAP BALL", 250, 204, 21);
+            drawText(r, 886, 176, 1, "X/B/LB/A: PASS TO RECEIVER BADGE", 226, 232, 240);
+            drawText(r, 886, 196, 1, "RUN: X:STIFF B:SPIN/WALL LB:HURDLE A:DIVE", 226, 232, 240);
+            drawText(r, 886, 216, 1, "Y (LIVE): CAPTAIN SIGNATURE ABILITY", 74, 222, 128);
+        }
+
+        // Pre-Snap Playbook Picker Bar (bottom of field, non-blocking)
+        SDL_Rect pb{140, 548, 1000, 108};
+        SDL_SetRenderDrawColor(r, 15, 23, 42, 232);
+        SDL_RenderFillRect(r, &pb);
+        SDL_SetRenderDrawColor(r, 250, 204, 21, 255);
+        SDL_RenderDrawRect(r, &pb);
+        drawText(r, 158, 558, 2, "PLAYBOOK (L/R: SELECT   A/SPACE: SNAP)", 250, 204, 21);
+        const auto& plays = blitz::getOffensePlayTable();
+        for (size_t p = 0; p < plays.size(); ++p) {
+            const bool sel = (static_cast<int>(state.selectedOffensePlay) == static_cast<int>(p));
+            const int cardX = 158 + static_cast<int>(p) * 244;
+            SDL_Rect card{cardX, 584, 232, 60};
+            SDL_SetRenderDrawColor(r, sel ? 30 : 9, sel ? 41 : 14, sel ? 59 : 28, 255);
+            SDL_RenderFillRect(r, &card);
+            SDL_SetRenderDrawColor(r, sel ? plays[p].r : 71, sel ? plays[p].g : 85, sel ? plays[p].b : 105, 255);
+            SDL_RenderDrawRect(r, &card);
+            drawText(r, cardX + 10, 592, 2, plays[p].name,
+                     sel ? plays[p].r : 226, sel ? plays[p].g : 232, sel ? plays[p].b : 240);
+            drawText(r, cardX + 10, 620, 1, plays[p].desc, 148, 163, 184);
+        }
     } else if (state.phase == blitz::GamePhase::PlayOver) {
         const char* msg = "PLAY OVER";
         uint8_t mr = 248, mg = 250, mb = 252;
@@ -1094,21 +1178,23 @@ void drawSettingsRows(SDL_Renderer* r, const blitz::GameState& state, int startX
     char rumBuf[48];
     char dzBuf[48];
     char safeBuf[48];
+    char tutBuf[48];
     std::snprintf(volBuf, sizeof(volBuf), "SFX VOLUME:       < %d PCT >", state.meta.sfxVolume);
     std::snprintf(rumBuf, sizeof(rumBuf), "RUMBLE:           < %s >", state.meta.rumbleEnabled ? "ON" : "OFF");
     std::snprintf(dzBuf, sizeof(dzBuf), "STICK DEADZONE:   < %d PCT >",
                   static_cast<int>(std::round(state.meta.stickDeadzone * 100.0f)));
     std::snprintf(safeBuf, sizeof(safeBuf), "HUD SAFE ZONE:    < %d PCT >", state.meta.hudSafeZonePct);
+    std::snprintf(tutBuf, sizeof(tutBuf), "TUTORIAL HELP:    < %s >", state.meta.tutorialEnabled ? "ON" : "OFF");
 
-    const std::array<const char*, 4> labels{volBuf, rumBuf, dzBuf, safeBuf};
-    for (int i = 0; i < 4; ++i) {
+    const std::array<const char*, 5> labels{volBuf, rumBuf, dzBuf, safeBuf, tutBuf};
+    for (int i = 0; i < 5; ++i) {
         const bool sel = (activeRow == i);
-        SDL_Rect rowRect{startX, startY + i * 48, w, 38};
+        SDL_Rect rowRect{startX, startY + i * 44, w, 36};
         SDL_SetRenderDrawColor(r, sel ? 30 : 15, sel ? 41 : 23, sel ? 59 : 42, 255);
         SDL_RenderFillRect(r, &rowRect);
         SDL_SetRenderDrawColor(r, sel ? 250 : 71, sel ? 204 : 85, sel ? 21 : 105, 255);
         SDL_RenderDrawRect(r, &rowRect);
-        drawText(r, startX + 20, startY + 11 + i * 48, 2, labels[static_cast<size_t>(i)],
+        drawText(r, startX + 20, startY + 10 + i * 44, 2, labels[static_cast<size_t>(i)],
                  sel ? 250 : 226, sel ? 204 : 232, sel ? 21 : 240);
     }
 }
@@ -1136,13 +1222,13 @@ void renderTitleScreen(SDL_Renderer* r, const blitz::GameState& state) {
         drawText(r, 470, 274, 3, "SETTINGS", 56, 189, 248);
         drawSettingsRows(r, state, 340, 324, 600, state.titleSettingsCursor);
 
-        const bool backSel = (state.titleSettingsCursor == 4);
-        SDL_Rect backRect{340, 516, 600, 38};
+        const bool backSel = (state.titleSettingsCursor == 5);
+        SDL_Rect backRect{340, 548, 600, 36};
         SDL_SetRenderDrawColor(r, backSel ? 30 : 15, backSel ? 41 : 23, backSel ? 59 : 42, 255);
         SDL_RenderFillRect(r, &backRect);
         SDL_SetRenderDrawColor(r, backSel ? 250 : 71, backSel ? 204 : 85, backSel ? 21 : 105, 255);
         SDL_RenderDrawRect(r, &backRect);
-        drawText(r, 560, 527, 2, "BACK (B / ESC)", backSel ? 250 : 226, backSel ? 204 : 232, backSel ? 21 : 240);
+        drawText(r, 560, 558, 2, "BACK (B / ESC)", backSel ? 250 : 226, backSel ? 204 : 232, backSel ? 21 : 240);
         drawText(r, 340, 620, 2, "UP/DOWN: SELECT   LEFT/RIGHT: ADJUST   B/ESC: BACK", 148, 163, 184);
         return;
     }
@@ -1191,17 +1277,17 @@ void renderPauseOverlay(SDL_Renderer* r, const blitz::GameState& state) {
     SDL_RenderDrawRect(r, &resumeRect);
     drawText(r, 360, 223, 2, "RESUME MATCH", resumeSel ? 250 : 74, resumeSel ? 204 : 222, resumeSel ? 21 : 128);
 
-    drawSettingsRows(r, state, 340, 264, 600, (state.pauseCursor >= 1 && state.pauseCursor <= 4) ? (state.pauseCursor - 1) : -1);
+    drawSettingsRows(r, state, 340, 260, 600, (state.pauseCursor >= 1 && state.pauseCursor <= 5) ? (state.pauseCursor - 1) : -1);
 
-    const bool quitSel = (state.pauseCursor == 5);
-    SDL_Rect quitRect{340, 460, 600, 38};
+    const bool quitSel = (state.pauseCursor == 6);
+    SDL_Rect quitRect{340, 488, 600, 38};
     SDL_SetRenderDrawColor(r, quitSel ? 30 : 15, quitSel ? 41 : 23, quitSel ? 59 : 42, 255);
     SDL_RenderFillRect(r, &quitRect);
     SDL_SetRenderDrawColor(r, quitSel ? 239 : 71, quitSel ? 68 : 85, quitSel ? 68 : 105, 255);
     SDL_RenderDrawRect(r, &quitRect);
-    drawText(r, 360, 471, 2, "QUIT TO TITLE", quitSel ? 248 : 226, quitSel ? 113 : 232, quitSel ? 113 : 240);
+    drawText(r, 360, 499, 2, "QUIT TO TITLE", quitSel ? 248 : 226, quitSel ? 113 : 232, quitSel ? 113 : 240);
 
-    drawText(r, 340, 536, 2, "START/ESC/B: RESUME   LEFT/RIGHT: TUNE", 148, 163, 184);
+    drawText(r, 340, 544, 2, "START/ESC/B: RESUME   LEFT/RIGHT: TUNE", 148, 163, 184);
 }
 
 void renderPhaseScene(SDL_Renderer* r, const blitz::GameState& state, blitz::GamePhase phase) {

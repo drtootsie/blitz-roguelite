@@ -115,11 +115,11 @@ int main() {
     blitz::stepGame(match, confirm, 1.0f / 60.0f);
     assert(match.phase == blitz::GamePhase::LivePlay);
 
-    // Pause -> Quit to Title (cursor 5)
+    // Pause -> Quit to Title (cursor 6)
     blitz::stepGame(match, pause, 1.0f / 60.0f);
     assert(match.phase == blitz::GamePhase::Paused);
-    blitz::stepGame(match, navUp, 1.0f / 60.0f); // wraps 0 -> 5
-    assert(match.pauseCursor == 5);
+    blitz::stepGame(match, navUp, 1.0f / 60.0f); // wraps 0 -> 6
+    assert(match.pauseCursor == 6);
     blitz::stepGame(match, confirm, 1.0f / 60.0f);
     assert(match.phase == blitz::GamePhase::Title);
 
