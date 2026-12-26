@@ -82,6 +82,8 @@ int main() {
     assert(fumbleState.phase == blitz::GamePhase::PreSnap);
     assert(fumbleState.down == 1);
     assert(std::abs(fumbleState.lineOfScrimmageYards - 20.0f) < 1e-4f);
+    fumbleState.playerOnOffense = true;
+    blitz::setupPreSnapFormation(fumbleState);
 
     // 4b. MagneticBall secures ball against turbo exhaustion fumble
     blitz::grantRelic(fumbleState, blitz::RelicId::MagneticBall);
