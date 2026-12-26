@@ -25,6 +25,18 @@ int main() {
     blitz::stepGame(state, navRight, 1.0f / 60.0f);
     assert(state.selectedOffensePlay == blitz::OffensePlayId::SlantBlitz);
 
+    blitz::stepGame(state, navRight, 1.0f / 60.0f);
+    assert(state.selectedOffensePlay == blitz::OffensePlayId::ScreenPass);
+
+    blitz::stepGame(state, navRight, 1.0f / 60.0f);
+    assert(state.selectedOffensePlay == blitz::OffensePlayId::JetSweep);
+
+    blitz::stepGame(state, navRight, 1.0f / 60.0f);
+    assert(state.selectedOffensePlay == blitz::OffensePlayId::CornerPost);
+
+    blitz::stepGame(state, navRight, 1.0f / 60.0f);
+    assert(state.selectedOffensePlay == blitz::OffensePlayId::GoalLineDive);
+
     // Wrap around back to DaBomb
     blitz::stepGame(state, navRight, 1.0f / 60.0f);
     assert(state.selectedOffensePlay == blitz::OffensePlayId::DaBomb);

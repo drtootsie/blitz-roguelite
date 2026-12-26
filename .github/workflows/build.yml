@@ -29,6 +29,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y cmake pkg-config libsdl2-dev
       - name: Configure & Build
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
+      - name: Run Unit Tests
+        run: ctest --test-dir build --output-on-failure
       - uses: actions/upload-artifact@v4
         with:
           retention-days: 3
@@ -43,6 +45,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y cmake pkg-config libsdl2-dev
       - name: Configure & Build
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
+      - name: Run Unit Tests
+        run: ctest --test-dir build --output-on-failure
       - uses: actions/upload-artifact@v4
         with:
           retention-days: 3
@@ -65,6 +69,9 @@ jobs:
           cmake -B build -DSDL2_DIR=C:\sdl2\SDL2-2.30.10\cmake
           cmake --build build --config Release
           Copy-Item C:\sdl2\SDL2-2.30.10\lib\x64\SDL2.dll build\Release\
+      - name: Run Unit Tests
+        shell: pwsh
+        run: ctest --test-dir build -C Release --output-on-failure
       - uses: actions/upload-artifact@v4
         with:
           retention-days: 3

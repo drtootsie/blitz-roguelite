@@ -349,6 +349,52 @@ private:
                 buf[static_cast<size_t>(i)] = static_cast<int16_t>(sig * env * 13500.0f);
             }
         }
+
+        // 10: FirstDownStinger - crisp rising 3-note brass fanfare (C5 -> E5 -> G5)
+        {
+            const int n = kSampleRate * 320 / 1000;
+            auto& buf = sounds_[static_cast<size_t>(SfxId::FirstDownStinger)];
+            buf.resize(static_cast<size_t>(n));
+            for (int i = 0; i < n; ++i) {
+                const float t = static_cast<float>(i) / kSampleRate;
+                const float p = static_cast<float>(i) / static_cast<float>(n);
+                const float env = std::min(1.0f, p * 20.0f) * (1.0f - 0.30f * p);
+                const float freq = (p < 0.30f) ? 523.25f : ((p < 0.60f) ? 659.25f : 783.99f);
+                const float tone = std::tanh(0.9f * (std::sin(kTwoPi * freq * t) + 0.45f * std::sin(kTwoPi * freq * 2.0f * t)));
+                buf[static_cast<size_t>(i)] = static_cast<int16_t>(tone * env * 12000.0f);
+            }
+        }
+
+        // 11: FourthDownStinger - heavy defensive stop slam (G3+D4 -> C4)
+        {
+            const int n = kSampleRate * 360 / 1000;
+            auto& buf = sounds_[static_cast<size_t>(SfxId::FourthDownStinger)];
+            buf.resize(static_cast<size_t>(n));
+            for (int i = 0; i < n; ++i) {
+                const float t = static_cast<float>(i) / kSampleRate;
+                const float p = static_cast<float>(i) / static_cast<float>(n);
+                const float env = std::min(1.0f, p * 18.0f) * std::exp(-p * 2.8f);
+                const float f1 = (p < 0.45f) ? 196.00f : 130.81f;
+                const float f2 = (p < 0.45f) ? 293.66f : 196.00f;
+                const float tone = std::tanh(0.85f * (std::sin(kTwoPi * f1 * t) + std::sin(kTwoPi * f2 * t)));
+                buf[static_cast<size_t>(i)] = static_cast<int16_t>(tone * env * 13500.0f);
+            }
+        }
+
+        // 12: TurnoverStinger - dramatic descending siren horn (G4 -> Eb4 -> C4)
+        {
+            const int n = kSampleRate * 420 / 1000;
+            auto& buf = sounds_[static_cast<size_t>(SfxId::TurnoverStinger)];
+            buf.resize(static_cast<size_t>(n));
+            for (int i = 0; i < n; ++i) {
+                const float t = static_cast<float>(i) / kSampleRate;
+                const float p = static_cast<float>(i) / static_cast<float>(n);
+                const float env = std::min(1.0f, p * 16.0f) * (1.0f - 0.35f * p);
+                const float freq = (p < 0.33f) ? 392.00f : ((p < 0.66f) ? 311.13f : 261.63f);
+                const float tone = std::tanh(0.9f * (std::sin(kTwoPi * freq * t) + 0.5f * std::sin(kTwoPi * freq * 1.5f * t)));
+                buf[static_cast<size_t>(i)] = static_cast<int16_t>(tone * env * 13000.0f);
+            }
+        }
     }
 };
 
