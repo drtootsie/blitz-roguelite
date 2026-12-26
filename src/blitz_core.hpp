@@ -286,7 +286,10 @@ enum class SfxId : uint8_t {
     TouchdownHorn = 7,
     LateralPitch = 8,
     GamebreakerChime = 9,
-    Count = 10
+    FirstDownStinger = 10,
+    FourthDownStinger = 11,
+    TurnoverStinger = 12,
+    Count = 13
 };
 
 struct SafeZoneRect {
@@ -693,6 +696,10 @@ enum class OffensePlayId : uint8_t {
     HailMary,
     QbSweep,
     SlantBlitz,
+    ScreenPass,
+    JetSweep,
+    CornerPost,
+    GoalLineDive,
     Count
 };
 
@@ -700,6 +707,7 @@ struct OffensePlaySpec {
     OffensePlayId id;
     const char* name;
     const char* tag;
+    const char* formation;
     const char* desc;
     uint8_t r;
     uint8_t g;
@@ -708,10 +716,14 @@ struct OffensePlaySpec {
 
 inline const std::array<OffensePlaySpec, static_cast<size_t>(OffensePlayId::Count)>& getOffensePlayTable() {
     static const std::array<OffensePlaySpec, static_cast<size_t>(OffensePlayId::Count)> table{{
-        {OffensePlayId::DaBomb,     "DA BOMB",     "DEEP",  "POST + CORNER + DRAG", 249, 115, 22},
-        {OffensePlayId::HailMary,   "HAIL MARY",   "BOMB",  "ALL STREAK TO ENDZONE", 250, 204, 21},
-        {OffensePlayId::QbSweep,    "QB SWEEP",    "RUN",   "WIDE CLEAROUT + BLOCK", 74, 222, 128},
-        {OffensePlayId::SlantBlitz, "SLANT BLITZ", "QUICK", "FAST SLANTS + SEAM",    56, 189, 248},
+        {OffensePlayId::DaBomb,       "DA BOMB",        "DEEP",   "PRO SET",   "POST + CORNER + DRAG",  249, 115, 22},
+        {OffensePlayId::HailMary,     "HAIL MARY",      "BOMB",   "TRIPS",     "ALL STREAK TO ENDZONE", 250, 204, 21},
+        {OffensePlayId::QbSweep,      "QB SWEEP",       "RUN",    "SHOTGUN",   "WIDE CLEAROUT + BLOCK",  74, 222, 128},
+        {OffensePlayId::SlantBlitz,   "SLANT BLITZ",    "QUICK",  "PRO SET",   "FAST SLANTS + SEAM",     56, 189, 248},
+        {OffensePlayId::ScreenPass,   "SCREEN PASS",    "SCREEN", "SHOTGUN",   "RB SCREEN + WALL BLOCK", 34, 211, 238},
+        {OffensePlayId::JetSweep,     "JET SWEEP",      "SPEED",  "TRIPS",     "WR1 JET + BACKSIDE",    244, 114, 182},
+        {OffensePlayId::CornerPost,   "CORNER POST",    "FLOOD",  "TRIPS",     "TRIPS FLOOD + CORNER",  168,  85, 247},
+        {OffensePlayId::GoalLineDive, "GOAL LINE DIVE", "POWER",  "GOAL-LINE", "BUNCH POWER + TE SEAM", 251, 146, 60},
     }};
     return table;
 }
@@ -799,6 +811,59 @@ inline void getReceiverRouteDir(OffensePlayId play, int receiverIdx, float elaps
                 dirY = (elapsed > 0.5f) ? 0.55f : 0.80f; // RB lead outside
             }
             break;
+        case OffensePlayId::ScreenPass:
+            if (receiverIdx == 1) {
+                dirY = -0.12f; // WR1 deep decoy
+            } else if (receiverIdx == 2) {
+                dirX = 0.85f;
+                dirY = -0.30f; // WR2 slant clear
+            } else if (receiverIdx == 3) {
+                dirX = 0.78f;
+                dirY = 0.52f; // TE lead screen wall
+            } else {
+                dirX = (elapsed > 0.50f) ? 0.92f : 0.15f;
+                dirY = (elapsed > 0.50f) ? 0.28f : 0.95f; // RB flat screen
+            }
+            break;
+        case OffensePlayId::JetSweep:
+            if (receiverIdx == 1) {
+                dirX = (elapsed > 0.40f) ? 0.92f : 0.35f;
+                dirY = (elapsed > 0.40f) ? 0.25f : 0.88f; // WR1 jet motion across
+            } else if (receiverIdx == 2) {
+                dirY = -0.15f; // WR2 clear top
+            } else if (receiverIdx == 3) {
+                dirX = 0.88f;
+                dirY = 0.35f; // TE seal edge
+            } else {
+                dirX = 0.70f;
+                dirY = -0.55f; // RB fake opposite
+            }
+            break;
+        case OffensePlayId::CornerPost:
+            if (receiverIdx == 1) {
+                dirY = (elapsed > 0.70f) ? -0.62f : 0.0f; // WR1 sharp corner
+            } else if (receiverIdx == 2) {
+                dirY = (elapsed > 0.65f) ? 0.55f : -0.05f; // WR2 deep post
+            } else if (receiverIdx == 3) {
+                dirX = (elapsed > 0.45f) ? 0.85f : 0.95f;
+                dirY = (elapsed > 0.45f) ? -0.52f : 0.0f; // TE out route
+            } else {
+                dirX = 0.82f;
+                dirY = 0.52f; // RB checkdown flat
+            }
+            break;
+        case OffensePlayId::GoalLineDive:
+            if (receiverIdx == 1) {
+                dirY = (elapsed > 0.45f) ? -0.45f : 0.10f; // WR1 fade
+            } else if (receiverIdx == 2) {
+                dirY = (elapsed > 0.45f) ? 0.45f : -0.10f; // WR2 fade
+            } else if (receiverIdx == 3) {
+                dirY = 0.0f; // TE straight seam
+            } else {
+                dirX = 0.99f;
+                dirY = (elapsed > 0.35f) ? 0.12f : 0.0f; // RB downhill dive
+            }
+            break;
         case OffensePlayId::SlantBlitz:
         default:
             if (receiverIdx == 1) {
@@ -839,6 +904,7 @@ struct InputState {
     bool navDownPressed = false;
     bool backToDraftPressed = false;
     bool pausePressed = false;
+    bool bulletPassRequested = false;
 };
 
 struct PlayerEntity {
@@ -860,6 +926,9 @@ struct BallState {
     float vx = 0.0f;
     float vy = 0.0f;
     float launchX = 0.0f;
+    float z = 0.0f;
+    float vz = 0.0f;
+    bool isBulletPass = false;
     int carrierIndex = 0; // index into offense array, -1 when in flight
     int targetReceiver = -1;
     bool inFlight = false;
@@ -1057,6 +1126,14 @@ struct GameState {
     std::array<int, kMaxLocalPlayers> localDefenseSlot{-1, -1, -1, -1};
     uint32_t pendingRumbleSlotMask = 1u;
     bool audibleCalledThisPlay = false;
+
+    // 3D Ball Arc, DB Interception Jump & 2-Point Conversion PAT
+    float defJumpTimer = 0.0f;
+    float defJumpCooldown = 0.0f;
+    bool lastPlayWasInterception = false;
+    bool patChoiceAvailable = false;
+    bool patAttemptActive = false;
+    bool patForOffense = true;
 };
 
 inline void addGamebreakerMeter(GameState& state, float amount) {
@@ -1609,17 +1686,38 @@ inline void setupPreSnapFormation(GameState& state) {
     state.lateHitsThisPlay = 0;
     state.playOverTotalElapsed = 0.0f;
     state.audibleCalledThisPlay = false;
+    state.defJumpTimer = 0.0f;
+    state.defJumpCooldown = 0.0f;
+    state.lastPlayWasInterception = false;
     resetStreetMoveState(state);
     const float losX = yardToX(state.lineOfScrimmageYards);
     const float midY = (kFieldTopY + kFieldBottomY) * 0.5f;
 
     // 5v5 Offense: 0 = Captain/QB, 1 = WR1 (top), 2 = WR2 (bottom), 3 = TE/Slot, 4 = RB
-    if (state.selectedOffensePlay == OffensePlayId::QbSweep) {
-        state.offense[0] = PlayerEntity{clampFieldX(losX - 42.0f), midY + 18.0f, 0.0f, 0.0f, 17.0f, 0.0f, true, true, 0, 0.0f};
+    if (state.selectedOffensePlay == OffensePlayId::QbSweep ||
+        state.selectedOffensePlay == OffensePlayId::ScreenPass) {
+        // SHOTGUN formation: deeper QB, RB offset in flat
+        state.offense[0] = PlayerEntity{clampFieldX(losX - 62.0f), midY + 12.0f, 0.0f, 0.0f, 17.0f, 0.0f, true, true, 0, 0.0f};
         state.offense[1] = PlayerEntity{clampFieldX(losX - 14.0f), midY - 145.0f, 0.0f, 0.0f, 15.0f, 0.0f, true, false, 1, 0.0f};
-        state.offense[2] = PlayerEntity{clampFieldX(losX - 14.0f), midY + 125.0f, 0.0f, 0.0f, 15.0f, 0.0f, true, false, 2, 0.0f};
-        state.offense[3] = PlayerEntity{clampFieldX(losX - 18.0f), midY + 46.0f, 0.0f, 0.0f, 16.0f, 0.0f, true, false, 3, 0.0f};
-        state.offense[4] = PlayerEntity{clampFieldX(losX - 28.0f), midY + 86.0f, 0.0f, 0.0f, 16.0f, 0.0f, true, false, 4, 0.0f};
+        state.offense[2] = PlayerEntity{clampFieldX(losX - 14.0f), midY + 130.0f, 0.0f, 0.0f, 15.0f, 0.0f, true, false, 2, 0.0f};
+        state.offense[3] = PlayerEntity{clampFieldX(losX - 18.0f), midY + 52.0f, 0.0f, 0.0f, 16.0f, 0.0f, true, false, 3, 0.0f};
+        state.offense[4] = PlayerEntity{clampFieldX(losX - 48.0f), midY + 86.0f, 0.0f, 0.0f, 16.0f, 0.0f, true, false, 4, 0.0f};
+    } else if (state.selectedOffensePlay == OffensePlayId::HailMary ||
+               state.selectedOffensePlay == OffensePlayId::JetSweep ||
+               state.selectedOffensePlay == OffensePlayId::CornerPost) {
+        // TRIPS formation: WR1, WR2/Slot, TE stacked to overload top/seam
+        state.offense[0] = PlayerEntity{clampFieldX(losX - 50.0f), midY, 0.0f, 0.0f, 17.0f, 0.0f, true, true, 0, 0.0f};
+        state.offense[1] = PlayerEntity{clampFieldX(losX - 14.0f), midY - 148.0f, 0.0f, 0.0f, 15.0f, 0.0f, true, false, 1, 0.0f};
+        state.offense[2] = PlayerEntity{clampFieldX(losX - 14.0f), midY + 138.0f, 0.0f, 0.0f, 15.0f, 0.0f, true, false, 2, 0.0f};
+        state.offense[3] = PlayerEntity{clampFieldX(losX - 18.0f), midY - 82.0f, 0.0f, 0.0f, 16.0f, 0.0f, true, false, 3, 0.0f};
+        state.offense[4] = PlayerEntity{clampFieldX(losX - 30.0f), midY - 38.0f, 0.0f, 0.0f, 16.0f, 0.0f, true, false, 4, 0.0f};
+    } else if (state.selectedOffensePlay == OffensePlayId::GoalLineDive) {
+        // GOAL-LINE tight power bunch
+        state.offense[0] = PlayerEntity{clampFieldX(losX - 34.0f), midY, 0.0f, 0.0f, 17.0f, 0.0f, true, true, 0, 0.0f};
+        state.offense[1] = PlayerEntity{clampFieldX(losX - 14.0f), midY - 92.0f, 0.0f, 0.0f, 15.0f, 0.0f, true, false, 1, 0.0f};
+        state.offense[2] = PlayerEntity{clampFieldX(losX - 14.0f), midY + 92.0f, 0.0f, 0.0f, 15.0f, 0.0f, true, false, 2, 0.0f};
+        state.offense[3] = PlayerEntity{clampFieldX(losX - 14.0f), midY - 38.0f, 0.0f, 0.0f, 16.0f, 0.0f, true, false, 3, 0.0f};
+        state.offense[4] = PlayerEntity{clampFieldX(losX - 54.0f), midY + 26.0f, 0.0f, 0.0f, 16.0f, 0.0f, true, false, 4, 0.0f};
     } else if (state.selectedOffensePlay == OffensePlayId::SlantBlitz) {
         state.offense[0] = PlayerEntity{clampFieldX(losX - 42.0f), midY, 0.0f, 0.0f, 17.0f, 0.0f, true, true, 0, 0.0f};
         state.offense[1] = PlayerEntity{clampFieldX(losX - 14.0f), midY - 125.0f, 0.0f, 0.0f, 15.0f, 0.0f, true, false, 1, 0.0f};
@@ -1673,6 +1771,9 @@ inline void setupPreSnapFormation(GameState& state) {
     state.ball.y = state.offense[0].y;
     state.ball.vx = 0.0f;
     state.ball.vy = 0.0f;
+    state.ball.z = 0.0f;
+    state.ball.vz = 0.0f;
+    state.ball.isBulletPass = false;
     state.camFocusX = std::clamp(state.ball.x + 80.0f, 320.0f, 960.0f);
     state.camFocusY = 360.0f;
     state.camZoom = 1.12f;
@@ -2012,7 +2113,7 @@ inline bool activateSignature(GameState& state) {
     return true;
 }
 
-inline bool throwPassToReceiver(GameState& state, int receiverIndex) {
+inline bool throwPassToReceiver(GameState& state, int receiverIndex, bool isBullet = false) {
     if (state.phase != GamePhase::LivePlay || state.ball.inFlight || state.ball.carrierIndex != 0) {
         return false;
     }
@@ -2026,6 +2127,7 @@ inline bool throwPassToReceiver(GameState& state, int receiverIndex) {
 
     // Teleport Pass relic: instant warp completion to target receiver
     state.ball.launchX = qb.x;
+    state.ball.isBulletPass = isBullet;
     if (hasRelic(state, RelicId::TeleportPass)) {
         state.ball.inFlight = false;
         state.ball.carrierIndex = receiverIndex;
@@ -2035,6 +2137,8 @@ inline bool throwPassToReceiver(GameState& state, int receiverIndex) {
         state.ball.y = wr.y;
         state.ball.vx = 0.0f;
         state.ball.vy = 0.0f;
+        state.ball.z = 0.0f;
+        state.ball.vz = 0.0f;
         state.screenShakeTimer = 0.14f;
         if (hasDuoRelic(state, DuoRelicId::WarpInferno)) {
             state.warpInfernoTimer = 2.2f;
@@ -2049,6 +2153,9 @@ inline bool throwPassToReceiver(GameState& state, int receiverIndex) {
     }
 
     float passSpeed = spec.passSpeed * getStadiumSpec(state.meta.selectedStadium).passSpeedMult;
+    if (isBullet) {
+        passSpeed *= 1.38f;
+    }
     if ((state.selectedArchetype == ArchetypeId::Sharpshooter ||
          state.selectedArchetype == ArchetypeId::IronLegend) &&
         state.signatureActiveTimer > 0.0f) {
@@ -2085,6 +2192,12 @@ inline bool throwPassToReceiver(GameState& state, int receiverIndex) {
     state.ball.y = qb.y;
     state.ball.vx = (dx / dist) * passSpeed;
     state.ball.vy = (dy / dist) * passSpeed;
+    const float gravity = isHalftimeChaosActive(state, HalftimeChaosId::LowGravity) ? 340.0f : 560.0f;
+    const float estFlight = dist / passSpeed;
+    state.ball.z = 16.0f;
+    state.ball.vz = isBullet
+        ? std::clamp(0.5f * gravity * estFlight * 0.28f, 35.0f, 110.0f)
+        : std::clamp(0.5f * gravity * estFlight, 145.0f, 360.0f);
     emitSfx(state, SfxId::PassThrow);
     return true;
 }
@@ -2271,6 +2384,27 @@ inline bool triggerDiveOrDivingCatch(GameState& state, const InputState& input) 
     return true;
 }
 
+inline void startBlitzPatAttempt(GameState& state) {
+    if (state.phase != GamePhase::PlayOver || state.lastOutcome != PlayOutcome::Touchdown || !state.patChoiceAvailable) {
+        return;
+    }
+    if (state.patForOffense) {
+        state.scoreOffense = std::max(0, state.scoreOffense - 1);
+    } else {
+        state.scoreDefense = std::max(0, state.scoreDefense - 1);
+    }
+    state.patChoiceAvailable = false;
+    state.patAttemptActive = true;
+    state.playerOnOffense = state.patForOffense;
+    state.down = 1;
+    state.lineOfScrimmageYards = 95.0f;
+    state.firstDownLineYards = 100.0f;
+    state.turboMeter = 100.0f;
+    setupPreSnapFormation(state);
+    showCallout(state, "2-PT BLITZ! 5YD LINE", 1.5f);
+    emitSfx(state, SfxId::MenuConfirm);
+}
+
 inline void finishPlay(GameState& state, PlayOutcome outcome, float spotYards) {
     state.lastOutcome = outcome;
     state.phase = GamePhase::PlayOver;
@@ -2278,8 +2412,35 @@ inline void finishPlay(GameState& state, PlayOutcome outcome, float spotYards) {
     state.playOverTotalElapsed = 0.0f;
     state.lateHitsThisPlay = 0;
     state.ball.inFlight = false;
+    state.ball.z = 0.0f;
+    state.ball.vz = 0.0f;
     state.lateHitFlashTimer = 0.0f;
+    state.patChoiceAvailable = false;
     resetStreetMoveState(state);
+
+    if (state.patAttemptActive) {
+        state.patAttemptActive = false;
+        if (outcome == PlayOutcome::Touchdown) {
+            if (state.patForOffense) {
+                state.scoreOffense += 2;
+                addGamebreakerMeter(state, 15.0f);
+                showCallout(state, "2-PT CONVERSION! +2", 1.5f);
+            } else {
+                state.scoreDefense += 2;
+                showCallout(state, "CPU 2-PT GOOD! +2", 1.5f);
+            }
+            state.screenShakeTimer = 0.30f;
+            state.hitStopTimer = 0.06f;
+            emitSfx(state, SfxId::TouchdownHorn);
+            emitSfx(state, SfxId::CrowdCheer);
+        } else {
+            state.lastOutcome = PlayOutcome::TurnoverOnDowns;
+            showCallout(state, "2-PT STOPPED!", 1.4f);
+            emitSfx(state, SfxId::FourthDownStinger);
+            emitSfx(state, SfxId::Whistle);
+        }
+        return;
+    }
 
     if (outcome == PlayOutcome::Touchdown) {
         int pts = 7;
@@ -2311,6 +2472,11 @@ inline void finishPlay(GameState& state, PlayOutcome outcome, float spotYards) {
             state.scoreDefense += pts;
             showCallout(state, "CPU TOUCHDOWN!", 1.4f);
         }
+        state.patForOffense = state.playerOnOffense;
+        const int targetScore = getMatchTargetScore(state);
+        state.patChoiceAvailable = (state.playerOnOffense &&
+                                    state.scoreOffense < targetScore &&
+                                    state.scoreDefense < targetScore);
         state.screenShakeTimer = 0.35f;
         state.hitStopTimer = 0.07f;
         state.impactX = state.ball.x;
@@ -2326,16 +2492,18 @@ inline void finishPlay(GameState& state, PlayOutcome outcome, float spotYards) {
         if (state.playerOnOffense) {
             resetOnFireStreak(state);
             state.scoreDefense += 3;
-            showCallout(state, "FUMBLE! TURNOVER!", 1.4f);
+            showCallout(state, state.lastPlayWasInterception ? "INTERCEPTED! TURNOVER!" : "FUMBLE! TURNOVER!", 1.4f);
         } else {
             state.scoreOffense += 3;
-            showCallout(state, "FORCED FUMBLE! +3", 1.4f);
+            addGamebreakerMeter(state, 20.0f);
+            showCallout(state, state.lastPlayWasInterception ? "INTERCEPTED! +3" : "FORCED FUMBLE! +3", 1.4f);
         }
         state.screenShakeTimer = 0.35f;
         state.hitStopTimer = 0.08f;
         state.impactX = state.ball.x;
         state.impactY = state.ball.y;
         state.impactVfxTimer = 0.42f;
+        emitSfx(state, SfxId::TurnoverStinger);
         emitSfx(state, SfxId::Whistle);
         emitSfx(state, SfxId::Hit);
         emitRumble(state, 0xE000, 0xB000, 240);
@@ -2355,6 +2523,8 @@ inline void finishPlay(GameState& state, PlayOutcome outcome, float spotYards) {
                 state.scoreOffense += 3;
                 showCallout(state, "4TH DOWN STOP! +3", 1.3f);
             }
+            emitSfx(state, SfxId::FourthDownStinger);
+            emitSfx(state, SfxId::TurnoverStinger);
         }
         emitSfx(state, SfxId::Whistle);
         return;
@@ -2366,6 +2536,7 @@ inline void finishPlay(GameState& state, PlayOutcome outcome, float spotYards) {
         state.lineOfScrimmageYards = std::clamp(spotYards, 1.0f, 99.0f);
         state.firstDownLineYards = std::min(100.0f, state.lineOfScrimmageYards + kFirstDownYards);
         showCallout(state, "30YD FIRST DOWN!", 1.2f);
+        emitSfx(state, SfxId::FirstDownStinger);
         emitSfx(state, SfxId::Whistle);
         emitSfx(state, SfxId::CrowdCheer);
         emitSfx(state, SfxId::Hit);
@@ -2384,6 +2555,7 @@ inline void finishPlay(GameState& state, PlayOutcome outcome, float spotYards) {
             addGamebreakerMeter(state, 20.0f);
         }
         showCallout(state, "30YD FIRST DOWN!", 1.2f);
+        emitSfx(state, SfxId::FirstDownStinger);
         emitSfx(state, SfxId::CrowdCheer);
     } else {
         if (state.playerOnOffense) {
@@ -2398,6 +2570,8 @@ inline void finishPlay(GameState& state, PlayOutcome outcome, float spotYards) {
                 state.scoreOffense += 3;
                 showCallout(state, "4TH DOWN STOP! +3", 1.3f);
             }
+            emitSfx(state, SfxId::FourthDownStinger);
+            emitSfx(state, SfxId::TurnoverStinger);
         }
     }
     emitSfx(state, SfxId::Whistle);
@@ -2566,11 +2740,15 @@ inline bool triggerPreSnapAudible(GameState& state, bool forOffense) {
     if (state.phase != GamePhase::PreSnap) return false;
     if (forOffense) {
         switch (state.selectedOffensePlay) {
-            case OffensePlayId::DaBomb:     state.selectedOffensePlay = OffensePlayId::SlantBlitz; break;
-            case OffensePlayId::SlantBlitz: state.selectedOffensePlay = OffensePlayId::DaBomb; break;
-            case OffensePlayId::HailMary:   state.selectedOffensePlay = OffensePlayId::QbSweep; break;
-            case OffensePlayId::QbSweep:    state.selectedOffensePlay = OffensePlayId::HailMary; break;
-            default:                        state.selectedOffensePlay = OffensePlayId::DaBomb; break;
+            case OffensePlayId::DaBomb:       state.selectedOffensePlay = OffensePlayId::SlantBlitz; break;
+            case OffensePlayId::SlantBlitz:   state.selectedOffensePlay = OffensePlayId::DaBomb; break;
+            case OffensePlayId::HailMary:     state.selectedOffensePlay = OffensePlayId::QbSweep; break;
+            case OffensePlayId::QbSweep:      state.selectedOffensePlay = OffensePlayId::HailMary; break;
+            case OffensePlayId::ScreenPass:   state.selectedOffensePlay = OffensePlayId::JetSweep; break;
+            case OffensePlayId::JetSweep:     state.selectedOffensePlay = OffensePlayId::ScreenPass; break;
+            case OffensePlayId::CornerPost:   state.selectedOffensePlay = OffensePlayId::GoalLineDive; break;
+            case OffensePlayId::GoalLineDive: state.selectedOffensePlay = OffensePlayId::CornerPost; break;
+            default:                          state.selectedOffensePlay = OffensePlayId::DaBomb; break;
         }
     } else {
         switch (state.selectedDefensePlay) {
@@ -3002,6 +3180,11 @@ inline void stepGame(GameState& state, const std::array<InputState, kMaxLocalPla
     }
 
     if (state.phase == GamePhase::PlayOver) {
+        if (state.patChoiceAvailable &&
+            (input.actionXPressed || input.actionLBPressed)) {
+            startBlitzPatAttempt(state);
+            return;
+        }
         state.playOverTimer -= dt;
         state.playOverTotalElapsed += dt;
 
@@ -3055,6 +3238,7 @@ inline void stepGame(GameState& state, const std::array<InputState, kMaxLocalPla
         }
 
         if (state.playOverTimer <= 0.0f || input.actionAPressed) {
+            state.patChoiceAvailable = false;
             const int targetScore = getMatchTargetScore(state);
             if (state.scoreOffense >= targetScore) {
                 advanceTournamentAfterWin(state);
@@ -3212,6 +3396,18 @@ inline void stepGame(GameState& state, const std::array<InputState, kMaxLocalPla
     if (state.diveRecoveryTimer > 0.0f) {
         state.diveRecoveryTimer = std::max(0.0f, state.diveRecoveryTimer - dt);
     }
+    if (state.defJumpCooldown > 0.0f) {
+        state.defJumpCooldown = std::max(0.0f, state.defJumpCooldown - dt);
+    }
+    if (state.defJumpTimer > 0.0f) {
+        state.defJumpTimer = std::max(0.0f, state.defJumpTimer - dt);
+        const float jp = 1.0f - (state.defJumpTimer / 0.34f);
+        const int cdIdx = std::clamp(state.controlledDefenseIndex, 0, kPlayersPerSide - 1);
+        state.defense[static_cast<size_t>(cdIdx)].z = std::sin(jp * 3.14159265f) * 38.0f;
+        if (state.defJumpTimer <= 0.0f) {
+            state.defense[static_cast<size_t>(cdIdx)].z = 0.0f;
+        }
+    }
     if (state.diveTimer > 0.0f) {
         state.diveTimer = std::max(0.0f, state.diveTimer - dt);
         if (state.diveTimer <= 0.0f) {
@@ -3257,7 +3453,12 @@ inline void stepGame(GameState& state, const std::array<InputState, kMaxLocalPla
             addGamebreakerMeter(state, 8.0f);
             emitSfx(state, SfxId::Hit);
         }
-        if (defIn.actionAPressed && state.moveCooldown <= 0.0f) {
+        if ((defIn.actionAPressed || defIn.actionYPressed) && state.ball.inFlight && state.defJumpCooldown <= 0.0f) {
+            state.defJumpTimer = 0.34f;
+            state.defJumpCooldown = 0.50f;
+            showCallout(state, "DB LEAP!", 0.7f);
+            emitSfx(state, SfxId::MenuMove);
+        } else if (defIn.actionAPressed && !state.ball.inFlight && state.moveCooldown <= 0.0f) {
             state.diveTimer = 0.24f;
             state.moveCooldown = 0.45f;
             const auto& cd = state.defense[state.controlledDefenseIndex];
@@ -3349,6 +3550,9 @@ inline void stepGame(GameState& state, const std::array<InputState, kMaxLocalPla
                 state.ball.maxFlightTime = std::clamp(dist / 640.0f + 0.35f, 0.55f, 1.8f);
                 state.ball.vx = (dx / dist) * 640.0f;
                 state.ball.vy = (dy / dist) * 640.0f;
+                state.ball.z = 16.0f;
+                state.ball.vz = std::clamp(0.5f * 560.0f * (dist / 640.0f), 130.0f, 320.0f);
+                state.ball.isBulletPass = false;
                 emitSfx(state, SfxId::PassThrow);
             } else {
                 aiQb.vx = -35.0f;
@@ -3366,10 +3570,22 @@ inline void stepGame(GameState& state, const std::array<InputState, kMaxLocalPla
             state.ball.flightTimer += dt;
             state.ball.x += state.ball.vx * dt;
             state.ball.y += state.ball.vy * dt;
-            // Check interception / deflection by player-controlled defender
+            const float gravity = isHalftimeChaosActive(state, HalftimeChaosId::LowGravity) ? 340.0f : 560.0f;
+            state.ball.vz -= gravity * dt;
+            state.ball.z = std::max(0.0f, state.ball.z + state.ball.vz * dt);
+            // Check user-timed interception or deflection by player-controlled defender
             const auto& pDef = state.defense[state.controlledDefenseIndex];
-            if (std::hypot(state.ball.x - pDef.x, state.ball.y - pDef.y) <= 28.0f) {
-                finishPlay(state, PlayOutcome::FumbleTurnover, xToYard(state.ball.x));
+            const float defReachZ = (pDef.z > 8.0f) ? (pDef.z + 24.0f) : 22.0f;
+            if (std::hypot(state.ball.x - pDef.x, state.ball.y - pDef.y) <= 30.0f &&
+                state.ball.z <= defReachZ) {
+                if (state.defJumpTimer > 0.0f || state.ball.z <= 22.0f) {
+                    state.lastPlayWasInterception = true;
+                    finishPlay(state, PlayOutcome::FumbleTurnover, xToYard(state.ball.x));
+                } else {
+                    showCallout(state, "PASS BREAKUP!", 1.1f);
+                    emitSfx(state, SfxId::Hit);
+                    finishPlay(state, PlayOutcome::Incomplete, state.lineOfScrimmageYards);
+                }
                 return;
             }
             if (state.ball.targetReceiver >= 1 && state.ball.targetReceiver < static_cast<int>(state.offense.size())) {
@@ -3457,11 +3673,11 @@ inline void stepGame(GameState& state, const std::array<InputState, kMaxLocalPla
         }
     } else if (state.ball.carrierIndex == 0 && state.offense[0].x < losX) {
         if (offIn.actionXPressed) {
-            throwPassToReceiver(state, 1);
+            throwPassToReceiver(state, 1, offIn.bulletPassRequested);
         } else if (offIn.actionBPressed) {
-            throwPassToReceiver(state, 2);
+            throwPassToReceiver(state, 2, offIn.bulletPassRequested);
         } else if (offIn.actionLBPressed) {
-            throwPassToReceiver(state, 3);
+            throwPassToReceiver(state, 3, offIn.bulletPassRequested);
         } else if (offIn.actionAPressed && state.playElapsed > 0.12f) {
             // A passes to whichever eligible receiver (WR1, WR2, TE, RB) is furthest downfield
             int bestWr = 1;
@@ -3470,7 +3686,7 @@ inline void stepGame(GameState& state, const std::array<InputState, kMaxLocalPla
                     bestWr = rIdx;
                 }
             }
-            throwPassToReceiver(state, bestWr);
+            throwPassToReceiver(state, bestWr, offIn.bulletPassRequested);
         }
     } else if (isCarrierPastScrimmageOrReceiver(state)) {
         if (offIn.actionRBPressed) {
@@ -3674,6 +3890,9 @@ inline void stepGame(GameState& state, const std::array<InputState, kMaxLocalPla
 
         state.ball.x += state.ball.vx * dt;
         state.ball.y += state.ball.vy * dt;
+        const float ballGravity = isHalftimeChaosActive(state, HalftimeChaosId::LowGravity) ? 340.0f : 560.0f;
+        state.ball.vz -= ballGravity * dt;
+        state.ball.z = std::max(0.0f, state.ball.z + state.ball.vz * dt);
 
         // Bumper Walls / Bumper Turf: passes bounce off top/bottom sidelines instead of going out of bounds
         if (bumperActive) {
@@ -3737,7 +3956,8 @@ inline void stepGame(GameState& state, const std::array<InputState, kMaxLocalPla
         if (state.ball.inFlight) {
             const bool outOfBounds = (state.ball.x <= kFieldLeftX || state.ball.x >= kFieldRightX ||
                                       state.ball.y <= kFieldTopY || state.ball.y >= kFieldBottomY);
-            if (outOfBounds || state.ball.flightTimer >= state.ball.maxFlightTime) {
+            if (outOfBounds || state.ball.flightTimer >= state.ball.maxFlightTime ||
+                (state.ball.z <= 0.0f && state.ball.flightTimer > 0.25f)) {
                 finishPlay(state, PlayOutcome::Incomplete, state.lineOfScrimmageYards);
                 return;
             }
@@ -3813,10 +4033,21 @@ inline void stepGame(GameState& state, const std::array<InputState, kMaxLocalPla
                 def.x = clampFieldX(def.x + def.vx * dt);
                 def.y = clampFieldY(def.y + def.vy * dt);
             }
-            // In CouchVersus, a human defender can intercept in-flight passes!
-            if (state.ball.inFlight && std::hypot(state.ball.x - def.x, state.ball.y - def.y) <= 26.0f) {
-                finishPlay(state, PlayOutcome::FumbleTurnover, xToYard(state.ball.x));
-                return;
+            // In CouchVersus, a human defender can leap/intercept in-flight passes!
+            if (state.ball.inFlight) {
+                if (vdIn.actionAPressed || vdIn.actionYPressed) {
+                    if (state.defJumpCooldown <= 0.0f) {
+                        state.defJumpTimer = 0.34f;
+                        state.defJumpCooldown = 0.50f;
+                    }
+                }
+                const float reachZ = (def.z > 8.0f) ? (def.z + 24.0f) : 22.0f;
+                if (std::hypot(state.ball.x - def.x, state.ball.y - def.y) <= 28.0f &&
+                    state.ball.z <= reachZ) {
+                    state.lastPlayWasInterception = true;
+                    finishPlay(state, PlayOutcome::FumbleTurnover, xToYard(state.ball.x));
+                    return;
+                }
             }
         }
 

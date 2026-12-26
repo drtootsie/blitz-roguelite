@@ -1263,10 +1263,32 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
         SDL_RenderDrawRect(r, &gb2);
     }
 
-    // Ball (plus Golden Ball 2x glowing aura)
-    const int ballZ = (!state.ball.inFlight && state.ball.carrierIndex >= 0)
-        ? static_cast<int>(state.offense[static_cast<size_t>(state.ball.carrierIndex)].z)
-        : 0;
+    // Ball turf shadow + 3D arc height + Golden Ball / Bullet Pass aura
+    const float ballZFloat = state.ball.inFlight
+        ? state.ball.z
+        : ((state.ball.carrierIndex >= 0) ? state.offense[static_cast<size_t>(state.ball.carrierIndex)].z : 0.0f);
+    const int ballZ = static_cast<int>(ballZFloat);
+    if (state.ball.inFlight || ballZ > 2) {
+        const int shadowW = std::max(8, 16 - ballZ / 10);
+        const int shadowH = std::max(4, 8 - ballZ / 16);
+        SDL_Rect shadowRect{
+            static_cast<int>(state.ball.x) - shadowW / 2 + shakeX,
+            static_cast<int>(state.ball.y) - shadowH / 2 + shakeY + 4,
+            shadowW, shadowH
+        };
+        SDL_SetRenderDrawColor(r, 8, 14, 24, 145);
+        SDL_RenderFillRect(r, &shadowRect);
+    }
+    if (state.ball.inFlight && state.ball.isBulletPass) {
+        const float bSpd = std::max(1.0f, std::hypot(state.ball.vx, state.ball.vy));
+        const int bx = static_cast<int>(state.ball.x) + shakeX;
+        const int by = static_cast<int>(state.ball.y) + shakeY - ballZ;
+        const int tx = bx - static_cast<int>((state.ball.vx / bSpd) * 26.0f);
+        const int ty = by - static_cast<int>((state.ball.vy / bSpd) * 26.0f);
+        SDL_SetRenderDrawColor(r, 56, 189, 248, 220);
+        SDL_RenderDrawLine(r, tx, ty, bx, by);
+        SDL_RenderDrawLine(r, tx, ty + 1, bx, by + 1);
+    }
     if (blitz::isHalftimeChaosActive(state, blitz::HalftimeChaosId::GoldenBall)) {
         SDL_Rect goldAura{
             static_cast<int>(state.ball.x - 13.0f) + shakeX,
@@ -1276,10 +1298,11 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
         SDL_SetRenderDrawColor(r, 250, 204, 21, 180);
         SDL_RenderFillRect(r, &goldAura);
     }
+    const int arcScale = state.ball.inFlight ? std::min(4, ballZ / 24) : 0;
     SDL_Rect ballRect{
-        static_cast<int>(state.ball.x - 8.0f) + shakeX,
-        static_cast<int>(state.ball.y - 5.0f) + shakeY - ballZ,
-        16, 10
+        static_cast<int>(state.ball.x - 8.0f) - arcScale / 2 + shakeX,
+        static_cast<int>(state.ball.y - 5.0f) - arcScale / 2 + shakeY - ballZ,
+        16 + arcScale, 10 + arcScale
     };
     SDL_SetRenderDrawColor(r, 180, 83, 9, 255);
     SDL_RenderFillRect(r, &ballRect);
@@ -1416,19 +1439,32 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
         SDL_SetRenderDrawColor(r, state.playerOnOffense ? 250 : 56, state.playerOnOffense ? 204 : 189, state.playerOnOffense ? 21 : 248, 255);
         SDL_RenderDrawRect(r, &pb);
         if (state.playerOnOffense) {
-            drawText(r, 158, 558, 2, "OFFENSE PLAYBOOK (L/R: PLAY  RB/R: AUDIBLE  A: SNAP)", 250, 204, 21);
             const auto& plays = blitz::getOffensePlayTable();
-            for (size_t p = 0; p < plays.size(); ++p) {
-                const bool sel = (static_cast<int>(state.selectedOffensePlay) == static_cast<int>(p));
-                const int cardX = 158 + static_cast<int>(p) * 244;
-                SDL_Rect card{cardX, 584, 232, 60};
+            const int selIdx = static_cast<int>(state.selectedOffensePlay);
+            const int pageStart = (selIdx / 4) * 4;
+            char pbHdr[96];
+            std::snprintf(pbHdr, sizeof(pbHdr),
+                          "OFFENSE PLAYBOOK [%s] (%d/2)  L/R: PLAY  RB: AUDIBLE  A: SNAP",
+                          plays[static_cast<size_t>(selIdx)].formation, (selIdx / 4) + 1);
+            drawText(r, 158, 558, 2, pbHdr, 250, 204, 21);
+            for (int slot = 0; slot < 4; ++slot) {
+                const int p = pageStart + slot;
+                if (p >= static_cast<int>(plays.size())) break;
+                const bool sel = (selIdx == p);
+                const int cardX = 158 + slot * 244;
+                SDL_Rect card{cardX, 584, 232, 62};
                 SDL_SetRenderDrawColor(r, sel ? 30 : 9, sel ? 41 : 14, sel ? 59 : 28, 255);
                 SDL_RenderFillRect(r, &card);
-                SDL_SetRenderDrawColor(r, sel ? plays[p].r : 71, sel ? plays[p].g : 85, sel ? plays[p].b : 105, 255);
+                SDL_SetRenderDrawColor(r, sel ? plays[static_cast<size_t>(p)].r : 71,
+                                       sel ? plays[static_cast<size_t>(p)].g : 85,
+                                       sel ? plays[static_cast<size_t>(p)].b : 105, 255);
                 SDL_RenderDrawRect(r, &card);
-                drawText(r, cardX + 10, 592, 2, plays[p].name,
-                         sel ? plays[p].r : 226, sel ? plays[p].g : 232, sel ? plays[p].b : 240);
-                drawText(r, cardX + 10, 620, 1, plays[p].desc, 148, 163, 184);
+                drawText(r, cardX + 10, 590, 2, plays[static_cast<size_t>(p)].name,
+                         sel ? plays[static_cast<size_t>(p)].r : 226,
+                         sel ? plays[static_cast<size_t>(p)].g : 232,
+                         sel ? plays[static_cast<size_t>(p)].b : 240);
+                drawText(r, cardX + 10, 616, 1, plays[static_cast<size_t>(p)].formation, 250, 204, 21);
+                drawText(r, cardX + 10, 630, 1, plays[static_cast<size_t>(p)].desc, 148, 163, 184);
             }
         } else {
             drawText(r, 158, 558, 2, "DEFENSE PLAYBOOK (L/R: SELECT   A: SNAP   B/LB: SWITCH)", 56, 189, 248);
@@ -1481,7 +1517,9 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
         SDL_SetRenderDrawColor(r, 15, 23, 42, 235);
         SDL_RenderFillRect(r, &banner);
         drawText(r, 415, 340, 3, msg, mr, mg, mb);
-        if (state.lateHitFlashTimer > 0.0f) {
+        if (state.patChoiceAvailable) {
+            drawText(r, 355, 282, 2, "X / LB: GO FOR 2PT BLITZ (5YD)  |  A: +1 KICK", 74, 222, 128);
+        } else if (state.lateHitFlashTimer > 0.0f) {
             char hitBuf[64];
             std::snprintf(hitBuf, sizeof(hitBuf), "LATE HIT X%d! NO FLAGS! (%d/50)",
                           state.lateHitsThisPlay, state.meta.lateHits);
@@ -1810,6 +1848,10 @@ int main(int argc, char* argv[]) {
     std::array<bool, blitz::kMaxLocalPlayers> prevRightAxis{};
     std::array<bool, blitz::kMaxLocalPlayers> prevUpAxis{};
     std::array<bool, blitz::kMaxLocalPlayers> prevDownAxis{};
+    // Tap (<0.18s) = Lob pass, Hold (>=0.18s) = Bullet laser pass behind LOS
+    int passHoldBtn = -1; // 0=X, 1=B, 2=LB, 3=A
+    float passHoldSec = 0.0f;
+    bool passHoldFired = false;
     uint64_t last = SDL_GetPerformanceCounter();
     const double freq = static_cast<double>(SDL_GetPerformanceFrequency());
 
@@ -1929,6 +1971,62 @@ int main(int argc, char* argv[]) {
             prevRightAxis[static_cast<size_t>(s)] = rightNow;
             prevUpAxis[static_cast<size_t>(s)] = upNow;
             prevDownAxis[static_cast<size_t>(s)] = downNow;
+        }
+
+        // Lob vs Bullet tap-vs-hold detection for P1 QB behind LOS
+        const float losXf = blitz::yardToX(state.lineOfScrimmageYards);
+        const bool canPassBehindLos = (state.phase == blitz::GamePhase::LivePlay &&
+                                       state.playerOnOffense &&
+                                       !state.ball.inFlight &&
+                                       state.ball.carrierIndex == 0 &&
+                                       state.offense[0].x < losXf &&
+                                       state.playElapsed > 0.12f);
+        if (canPassBehindLos) {
+            auto isBtnHeld = [&](int btn) -> bool {
+                if (btn == 0 && (keys[SDL_SCANCODE_J] || keys[SDL_SCANCODE_1])) return true;
+                if (btn == 1 && (keys[SDL_SCANCODE_K] || keys[SDL_SCANCODE_2])) return true;
+                if (btn == 2 && (keys[SDL_SCANCODE_Q] || keys[SDL_SCANCODE_F])) return true;
+                if (btn == 3 && (keys[SDL_SCANCODE_SPACE] || keys[SDL_SCANCODE_RETURN])) return true;
+                SDL_GameController* gc0 = controllers[0];
+                if (!gc0) return false;
+                if (btn == 0) return SDL_GameControllerGetButton(gc0, SDL_CONTROLLER_BUTTON_X) != 0;
+                if (btn == 1) return SDL_GameControllerGetButton(gc0, SDL_CONTROLLER_BUTTON_B) != 0;
+                if (btn == 2) return SDL_GameControllerGetButton(gc0, SDL_CONTROLLER_BUTTON_LEFTSHOULDER) != 0;
+                if (btn == 3) return SDL_GameControllerGetButton(gc0, SDL_CONTROLLER_BUTTON_A) != 0;
+                return false;
+            };
+            if (passHoldBtn < 0) {
+                if (inputs[0].actionXPressed) { passHoldBtn = 0; passHoldSec = 0.0f; passHoldFired = false; inputs[0].actionXPressed = false; }
+                else if (inputs[0].actionBPressed) { passHoldBtn = 1; passHoldSec = 0.0f; passHoldFired = false; inputs[0].actionBPressed = false; }
+                else if (inputs[0].actionLBPressed) { passHoldBtn = 2; passHoldSec = 0.0f; passHoldFired = false; inputs[0].actionLBPressed = false; }
+                else if (inputs[0].actionAPressed) { passHoldBtn = 3; passHoldSec = 0.0f; passHoldFired = false; inputs[0].actionAPressed = false; }
+            }
+            if (passHoldBtn >= 0 && !passHoldFired) {
+                const bool heldNow = isBtnHeld(passHoldBtn);
+                passHoldSec += dt;
+                if (heldNow && passHoldSec >= 0.18f) {
+                    inputs[0].bulletPassRequested = true;
+                    if (passHoldBtn == 0) inputs[0].actionXPressed = true;
+                    if (passHoldBtn == 1) inputs[0].actionBPressed = true;
+                    if (passHoldBtn == 2) inputs[0].actionLBPressed = true;
+                    if (passHoldBtn == 3) inputs[0].actionAPressed = true;
+                    passHoldFired = true;
+                } else if (!heldNow) {
+                    inputs[0].bulletPassRequested = false;
+                    if (passHoldBtn == 0) inputs[0].actionXPressed = true;
+                    if (passHoldBtn == 1) inputs[0].actionBPressed = true;
+                    if (passHoldBtn == 2) inputs[0].actionLBPressed = true;
+                    if (passHoldBtn == 3) inputs[0].actionAPressed = true;
+                    passHoldBtn = -1;
+                }
+            } else if (passHoldBtn >= 0 && !isBtnHeld(passHoldBtn)) {
+                passHoldBtn = -1;
+                passHoldFired = false;
+            }
+        } else {
+            passHoldBtn = -1;
+            passHoldSec = 0.0f;
+            passHoldFired = false;
         }
 
         blitz::stepGame(state, inputs, dt);
