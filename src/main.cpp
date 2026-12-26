@@ -789,24 +789,45 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
                            ggX + 1, static_cast<int>(blitz::kFieldBottomY) + shakeY);
     }
 
-    if (blitz::hasRelic(state, blitz::RelicId::BumperWalls) ||
-        blitz::isHalftimeChaosActive(state, blitz::HalftimeChaosId::BumperTurf)) {
-        SDL_SetRenderDrawColor(r, 74, 222, 128, 255);
+    // Louder On-Field Modifiers: Bumper Rails, Low Gravity Motes, Curse Border
+    const bool bumperRailActive = blitz::hasRelic(state, blitz::RelicId::BumperWalls) ||
+                                  blitz::isHalftimeChaosActive(state, blitz::HalftimeChaosId::BumperTurf);
+    if (bumperRailActive) {
+        const Uint32 ticks = SDL_GetTicks();
+        const bool pulse = ((ticks / 140) % 2) == 0;
+        SDL_SetRenderDrawColor(r, pulse ? 74 : 34, pulse ? 222 : 197, pulse ? 128 : 94, 255);
         SDL_Rect topRail{static_cast<int>(blitz::kFieldLeftX) + shakeX,
-                         static_cast<int>(blitz::kFieldTopY) + shakeY - 3,
-                         static_cast<int>(blitz::kFieldRightX - blitz::kFieldLeftX), 4};
+                         static_cast<int>(blitz::kFieldTopY) + shakeY - 5,
+                         static_cast<int>(blitz::kFieldRightX - blitz::kFieldLeftX), 7};
         SDL_Rect botRail{static_cast<int>(blitz::kFieldLeftX) + shakeX,
-                         static_cast<int>(blitz::kFieldBottomY) + shakeY,
-                         static_cast<int>(blitz::kFieldRightX - blitz::kFieldLeftX), 4};
+                         static_cast<int>(blitz::kFieldBottomY) + shakeY - 1,
+                         static_cast<int>(blitz::kFieldRightX - blitz::kFieldLeftX), 7};
         SDL_RenderFillRect(r, &topRail);
         SDL_RenderFillRect(r, &botRail);
+    }
+
+    if (blitz::isHalftimeChaosActive(state, blitz::HalftimeChaosId::LowGravity)) {
+        const int phaseShift = static_cast<int>((SDL_GetTicks() / 40) % 80);
+        SDL_SetRenderDrawColor(r, 125, 211, 252, 160);
+        for (int m = 0; m < 14; ++m) {
+            const int mx = static_cast<int>(blitz::kFieldLeftX) + 60 + m * 82;
+            const int my = static_cast<int>(blitz::kFieldBottomY) - ((phaseShift + m * 53) % 440);
+            SDL_Rect mote{mx + shakeX, my + shakeY, 5, 10};
+            SDL_RenderFillRect(r, &mote);
+        }
+    }
+
+    if (blitz::countOwnedCurses(state) > 0) {
+        SDL_SetRenderDrawColor(r, 244, 63, 94, 220);
+        SDL_Rect curseBorder{field.x - 3, field.y - 3, field.w + 6, field.h + 6};
+        SDL_RenderDrawRect(r, &curseBorder);
     }
 
     SDL_SetRenderDrawColor(r, 226, 232, 240, 255);
     SDL_RenderDrawRect(r, &field);
 
-    // Pre-snap receiver route lines on the turf
-    if (state.phase == blitz::GamePhase::PreSnap) {
+    // Pre-snap receiver route lines on the turf (player offense only)
+    if (state.phase == blitz::GamePhase::PreSnap && state.playerOnOffense) {
         const std::array<SDL_Color, 4> routeColors{{
             {56, 189, 248, 255},  // WR1 (X) - cyan
             {248, 113, 113, 255}, // WR2 (B) - coral
@@ -868,7 +889,8 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
 
     // Defense players (5v5, colored by current rival/boss TeamSpec)
     const auto& opp = blitz::getTeamSpec(blitz::getCurrentOpponentId(state));
-    for (const auto& def : state.defense) {
+    for (size_t i = 0; i < state.defense.size(); ++i) {
+        const auto& def = state.defense[i];
         const int s = static_cast<int>(def.radius * 2.0f);
         SDL_Rect pr{
             static_cast<int>(def.x - def.radius) + shakeX,
@@ -881,14 +903,20 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
             SDL_SetRenderDrawColor(r, opp.r, opp.g, opp.b, 255);
         }
         SDL_RenderFillRect(r, &pr);
+        if (!state.playerOnOffense && static_cast<int>(i) == state.controlledDefenseIndex) {
+            SDL_SetRenderDrawColor(r, 56, 189, 248, 255);
+            SDL_Rect ring{pr.x - 4, pr.y - 4, pr.w + 8, pr.h + 8};
+            SDL_RenderDrawRect(r, &ring);
+        }
     }
 
     // Offense players (5v5)
     const float losXf = blitz::yardToX(state.lineOfScrimmageYards);
-    const bool showPassPrompts = (state.phase == blitz::GamePhase::PreSnap) ||
-                                 (state.phase == blitz::GamePhase::LivePlay &&
-                                  !state.ball.inFlight && state.ball.carrierIndex == 0 &&
-                                  state.offense[0].x < losXf);
+    const bool showPassPrompts = state.playerOnOffense &&
+                                 ((state.phase == blitz::GamePhase::PreSnap) ||
+                                  (state.phase == blitz::GamePhase::LivePlay &&
+                                   !state.ball.inFlight && state.ball.carrierIndex == 0 &&
+                                   state.offense[0].x < losXf));
     for (size_t i = 0; i < state.offense.size(); ++i) {
         const auto& off = state.offense[i];
         const int s = static_cast<int>(off.radius * 2.0f);
@@ -943,10 +971,33 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
         }
     }
 
-    // Ball
+    // On-Fire carrier aura
+    if ((state.onFireActive || blitz::hasRelic(state, blitz::RelicId::PermanentOnFire)) &&
+        !state.ball.inFlight && state.ball.carrierIndex >= 0 && state.playerOnOffense) {
+        const auto& c = state.offense[static_cast<size_t>(state.ball.carrierIndex)];
+        SDL_Rect fireRing{
+            static_cast<int>(c.x - c.radius - 7) + shakeX,
+            static_cast<int>(c.y - c.radius - 7) + shakeY - static_cast<int>(c.z),
+            static_cast<int>(c.radius * 2.0f) + 14,
+            static_cast<int>(c.radius * 2.0f) + 14
+        };
+        SDL_SetRenderDrawColor(r, 249, 115, 22, 230);
+        SDL_RenderDrawRect(r, &fireRing);
+    }
+
+    // Ball (plus Golden Ball 2x glowing aura)
     const int ballZ = (!state.ball.inFlight && state.ball.carrierIndex >= 0)
         ? static_cast<int>(state.offense[static_cast<size_t>(state.ball.carrierIndex)].z)
         : 0;
+    if (blitz::isHalftimeChaosActive(state, blitz::HalftimeChaosId::GoldenBall)) {
+        SDL_Rect goldAura{
+            static_cast<int>(state.ball.x - 13.0f) + shakeX,
+            static_cast<int>(state.ball.y - 11.0f) + shakeY - ballZ,
+            26, 22
+        };
+        SDL_SetRenderDrawColor(r, 250, 204, 21, 180);
+        SDL_RenderFillRect(r, &goldAura);
+    }
     SDL_Rect ballRect{
         static_cast<int>(state.ball.x - 7.0f) + shakeX,
         static_cast<int>(state.ball.y - 5.0f) + shakeY - ballZ,
@@ -961,11 +1012,15 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
     const int hudTop = std::max(16, safe.y + 4);
     const int hudBottom = std::min(676, safe.y + safe.h - 26);
 
-    char hudBuf[128];
+    char hudBuf[160];
     const int toGo = static_cast<int>(std::max(1.0f, std::round(state.firstDownLineYards - state.lineOfScrimmageYards)));
-    std::snprintf(hudBuf, sizeof(hudBuf), "R%d/4 VS %s   OFF %d - %d DEF (TO %d)   DN %d & %d   YD %d",
-                  state.tournament.currentRound + 1, opp.name,
-                  state.scoreOffense, state.scoreDefense, blitz::getMatchTargetScore(state),
+    const int clkSec = static_cast<int>(std::ceil(std::max(0.0f, state.quarterClockSeconds)));
+    const char* qTag = (state.quarter <= 4) ? "Q" : "OT";
+    std::snprintf(hudBuf, sizeof(hudBuf), "%s%d %d:%02d  %s  OFF %d-%d DEF  DN %d&%d  YD %d",
+                  qTag, (state.quarter <= 4) ? state.quarter : 1,
+                  clkSec / 60, clkSec % 60,
+                  state.playerOnOffense ? "OFF" : "DEF",
+                  state.scoreOffense, state.scoreDefense,
                   state.down, toGo,
                   static_cast<int>(std::round(state.lineOfScrimmageYards)));
     drawText(r, hudLeft, hudTop, 2, hudBuf, 248, 250, 252);
@@ -1042,25 +1097,42 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
             drawText(r, 886, 216, 1, "Y (LIVE): CAPTAIN SIGNATURE ABILITY", 74, 222, 128);
         }
 
-        // Pre-Snap Playbook Picker Bar (bottom of field, non-blocking)
+        // Pre-Snap Playbook Picker Bar (Offense or Defense)
         SDL_Rect pb{140, 548, 1000, 108};
         SDL_SetRenderDrawColor(r, 15, 23, 42, 232);
         SDL_RenderFillRect(r, &pb);
-        SDL_SetRenderDrawColor(r, 250, 204, 21, 255);
+        SDL_SetRenderDrawColor(r, state.playerOnOffense ? 250 : 56, state.playerOnOffense ? 204 : 189, state.playerOnOffense ? 21 : 248, 255);
         SDL_RenderDrawRect(r, &pb);
-        drawText(r, 158, 558, 2, "PLAYBOOK (L/R: SELECT   A/SPACE: SNAP)", 250, 204, 21);
-        const auto& plays = blitz::getOffensePlayTable();
-        for (size_t p = 0; p < plays.size(); ++p) {
-            const bool sel = (static_cast<int>(state.selectedOffensePlay) == static_cast<int>(p));
-            const int cardX = 158 + static_cast<int>(p) * 244;
-            SDL_Rect card{cardX, 584, 232, 60};
-            SDL_SetRenderDrawColor(r, sel ? 30 : 9, sel ? 41 : 14, sel ? 59 : 28, 255);
-            SDL_RenderFillRect(r, &card);
-            SDL_SetRenderDrawColor(r, sel ? plays[p].r : 71, sel ? plays[p].g : 85, sel ? plays[p].b : 105, 255);
-            SDL_RenderDrawRect(r, &card);
-            drawText(r, cardX + 10, 592, 2, plays[p].name,
-                     sel ? plays[p].r : 226, sel ? plays[p].g : 232, sel ? plays[p].b : 240);
-            drawText(r, cardX + 10, 620, 1, plays[p].desc, 148, 163, 184);
+        if (state.playerOnOffense) {
+            drawText(r, 158, 558, 2, "OFFENSE PLAYBOOK (L/R: SELECT   A/SPACE: SNAP)", 250, 204, 21);
+            const auto& plays = blitz::getOffensePlayTable();
+            for (size_t p = 0; p < plays.size(); ++p) {
+                const bool sel = (static_cast<int>(state.selectedOffensePlay) == static_cast<int>(p));
+                const int cardX = 158 + static_cast<int>(p) * 244;
+                SDL_Rect card{cardX, 584, 232, 60};
+                SDL_SetRenderDrawColor(r, sel ? 30 : 9, sel ? 41 : 14, sel ? 59 : 28, 255);
+                SDL_RenderFillRect(r, &card);
+                SDL_SetRenderDrawColor(r, sel ? plays[p].r : 71, sel ? plays[p].g : 85, sel ? plays[p].b : 105, 255);
+                SDL_RenderDrawRect(r, &card);
+                drawText(r, cardX + 10, 592, 2, plays[p].name,
+                         sel ? plays[p].r : 226, sel ? plays[p].g : 232, sel ? plays[p].b : 240);
+                drawText(r, cardX + 10, 620, 1, plays[p].desc, 148, 163, 184);
+            }
+        } else {
+            drawText(r, 158, 558, 2, "DEFENSE PLAYBOOK (L/R: SELECT   A: SNAP   B/LB: SWITCH)", 56, 189, 248);
+            const auto& dplays = blitz::getDefensePlayTable();
+            for (size_t p = 0; p < dplays.size(); ++p) {
+                const bool sel = (static_cast<int>(state.selectedDefensePlay) == static_cast<int>(p));
+                const int cardX = 158 + static_cast<int>(p) * 244;
+                SDL_Rect card{cardX, 584, 232, 60};
+                SDL_SetRenderDrawColor(r, sel ? 30 : 9, sel ? 41 : 14, sel ? 59 : 28, 255);
+                SDL_RenderFillRect(r, &card);
+                SDL_SetRenderDrawColor(r, sel ? dplays[p].r : 71, sel ? dplays[p].g : 85, sel ? dplays[p].b : 105, 255);
+                SDL_RenderDrawRect(r, &card);
+                drawText(r, cardX + 10, 592, 2, dplays[p].name,
+                         sel ? dplays[p].r : 226, sel ? dplays[p].g : 232, sel ? dplays[p].b : 240);
+                drawText(r, cardX + 10, 620, 1, dplays[p].desc, 148, 163, 184);
+            }
         }
     } else if (state.phase == blitz::GamePhase::PlayOver) {
         const char* msg = "PLAY OVER";
