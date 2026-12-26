@@ -1487,7 +1487,11 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
         uint8_t mr = 248, mg = 250, mb = 252;
         switch (state.lastOutcome) {
             case blitz::PlayOutcome::Touchdown:
-                msg = "TOUCHDOWN! +7";
+                if (state.calloutBanner.find("2-PT") != std::string::npos) {
+                    msg = "2-PT CONVERSION! +2";
+                } else {
+                    msg = "TOUCHDOWN! +7";
+                }
                 mr = 250; mg = 204; mb = 21;
                 break;
             case blitz::PlayOutcome::FirstDown:
@@ -1507,7 +1511,7 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
                 mr = 239; mg = 68; mb = 68;
                 break;
             case blitz::PlayOutcome::FumbleTurnover:
-                msg = "FUMBLE! TURNOVER!";
+                msg = state.lastPlayWasInterception ? "INTERCEPTED! TURNOVER!" : "FUMBLE! TURNOVER!";
                 mr = 249; mg = 115; mb = 22;
                 break;
             default:
@@ -1973,50 +1977,56 @@ int main(int argc, char* argv[]) {
             prevDownAxis[static_cast<size_t>(s)] = downNow;
         }
 
-        // Lob vs Bullet tap-vs-hold detection for P1 QB behind LOS
+        // Lob vs Bullet tap-vs-hold detection for primary Offense QB behind LOS
+        const int offSlot = blitz::getPrimaryOffenseSlot(state);
+        const bool isVersusMode = (state.localPlayMode == blitz::LocalPlayMode::CouchVersus &&
+                                   state.localPlayerCount >= 2);
         const float losXf = blitz::yardToX(state.lineOfScrimmageYards);
         const bool canPassBehindLos = (state.phase == blitz::GamePhase::LivePlay &&
-                                       state.playerOnOffense &&
+                                       (state.playerOnOffense || isVersusMode) &&
                                        !state.ball.inFlight &&
                                        state.ball.carrierIndex == 0 &&
                                        state.offense[0].x < losXf &&
                                        state.playElapsed > 0.12f);
         if (canPassBehindLos) {
+            auto& offInp = inputs[static_cast<size_t>(offSlot)];
             auto isBtnHeld = [&](int btn) -> bool {
-                if (btn == 0 && (keys[SDL_SCANCODE_J] || keys[SDL_SCANCODE_1])) return true;
-                if (btn == 1 && (keys[SDL_SCANCODE_K] || keys[SDL_SCANCODE_2])) return true;
-                if (btn == 2 && (keys[SDL_SCANCODE_Q] || keys[SDL_SCANCODE_F])) return true;
-                if (btn == 3 && (keys[SDL_SCANCODE_SPACE] || keys[SDL_SCANCODE_RETURN])) return true;
-                SDL_GameController* gc0 = controllers[0];
-                if (!gc0) return false;
-                if (btn == 0) return SDL_GameControllerGetButton(gc0, SDL_CONTROLLER_BUTTON_X) != 0;
-                if (btn == 1) return SDL_GameControllerGetButton(gc0, SDL_CONTROLLER_BUTTON_B) != 0;
-                if (btn == 2) return SDL_GameControllerGetButton(gc0, SDL_CONTROLLER_BUTTON_LEFTSHOULDER) != 0;
-                if (btn == 3) return SDL_GameControllerGetButton(gc0, SDL_CONTROLLER_BUTTON_A) != 0;
+                if (offSlot == 0) {
+                    if (btn == 0 && (keys[SDL_SCANCODE_J] || keys[SDL_SCANCODE_1])) return true;
+                    if (btn == 1 && (keys[SDL_SCANCODE_K] || keys[SDL_SCANCODE_2])) return true;
+                    if (btn == 2 && (keys[SDL_SCANCODE_Q] || keys[SDL_SCANCODE_F])) return true;
+                    if (btn == 3 && (keys[SDL_SCANCODE_SPACE] || keys[SDL_SCANCODE_RETURN])) return true;
+                }
+                SDL_GameController* gcOff = controllers[static_cast<size_t>(offSlot)];
+                if (!gcOff) return false;
+                if (btn == 0) return SDL_GameControllerGetButton(gcOff, SDL_CONTROLLER_BUTTON_X) != 0;
+                if (btn == 1) return SDL_GameControllerGetButton(gcOff, SDL_CONTROLLER_BUTTON_B) != 0;
+                if (btn == 2) return SDL_GameControllerGetButton(gcOff, SDL_CONTROLLER_BUTTON_LEFTSHOULDER) != 0;
+                if (btn == 3) return SDL_GameControllerGetButton(gcOff, SDL_CONTROLLER_BUTTON_A) != 0;
                 return false;
             };
             if (passHoldBtn < 0) {
-                if (inputs[0].actionXPressed) { passHoldBtn = 0; passHoldSec = 0.0f; passHoldFired = false; inputs[0].actionXPressed = false; }
-                else if (inputs[0].actionBPressed) { passHoldBtn = 1; passHoldSec = 0.0f; passHoldFired = false; inputs[0].actionBPressed = false; }
-                else if (inputs[0].actionLBPressed) { passHoldBtn = 2; passHoldSec = 0.0f; passHoldFired = false; inputs[0].actionLBPressed = false; }
-                else if (inputs[0].actionAPressed) { passHoldBtn = 3; passHoldSec = 0.0f; passHoldFired = false; inputs[0].actionAPressed = false; }
+                if (offInp.actionXPressed) { passHoldBtn = 0; passHoldSec = 0.0f; passHoldFired = false; offInp.actionXPressed = false; }
+                else if (offInp.actionBPressed) { passHoldBtn = 1; passHoldSec = 0.0f; passHoldFired = false; offInp.actionBPressed = false; }
+                else if (offInp.actionLBPressed) { passHoldBtn = 2; passHoldSec = 0.0f; passHoldFired = false; offInp.actionLBPressed = false; }
+                else if (offInp.actionAPressed) { passHoldBtn = 3; passHoldSec = 0.0f; passHoldFired = false; offInp.actionAPressed = false; }
             }
             if (passHoldBtn >= 0 && !passHoldFired) {
                 const bool heldNow = isBtnHeld(passHoldBtn);
                 passHoldSec += dt;
                 if (heldNow && passHoldSec >= 0.18f) {
-                    inputs[0].bulletPassRequested = true;
-                    if (passHoldBtn == 0) inputs[0].actionXPressed = true;
-                    if (passHoldBtn == 1) inputs[0].actionBPressed = true;
-                    if (passHoldBtn == 2) inputs[0].actionLBPressed = true;
-                    if (passHoldBtn == 3) inputs[0].actionAPressed = true;
+                    offInp.bulletPassRequested = true;
+                    if (passHoldBtn == 0) offInp.actionXPressed = true;
+                    if (passHoldBtn == 1) offInp.actionBPressed = true;
+                    if (passHoldBtn == 2) offInp.actionLBPressed = true;
+                    if (passHoldBtn == 3) offInp.actionAPressed = true;
                     passHoldFired = true;
                 } else if (!heldNow) {
-                    inputs[0].bulletPassRequested = false;
-                    if (passHoldBtn == 0) inputs[0].actionXPressed = true;
-                    if (passHoldBtn == 1) inputs[0].actionBPressed = true;
-                    if (passHoldBtn == 2) inputs[0].actionLBPressed = true;
-                    if (passHoldBtn == 3) inputs[0].actionAPressed = true;
+                    offInp.bulletPassRequested = false;
+                    if (passHoldBtn == 0) offInp.actionXPressed = true;
+                    if (passHoldBtn == 1) offInp.actionBPressed = true;
+                    if (passHoldBtn == 2) offInp.actionLBPressed = true;
+                    if (passHoldBtn == 3) offInp.actionAPressed = true;
                     passHoldBtn = -1;
                 }
             } else if (passHoldBtn >= 0 && !isBtnHeld(passHoldBtn)) {

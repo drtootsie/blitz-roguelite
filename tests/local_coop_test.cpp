@@ -95,6 +95,8 @@ int main() {
     vsPreSnap[1].navRightPressed = true; // P2 changes Defense play in PreSnap
     blitz::stepGame(vs, vsPreSnap, 1.0f / 60.0f);
     assert(vs.selectedDefensePlay == blitz::DefensePlayId::Cover2Zone);
+    // Cover2Zone aligns safeties (3, 4) deeper than ManBlitz (148px vs 125px/58px off LOS)
+    assert(vs.defense[4].x > blitz::yardToX(vs.lineOfScrimmageYards) + 120.0f);
 
     std::array<blitz::InputState, blitz::kMaxLocalPlayers> vsSnap{};
     vsSnap[0].actionAPressed = true;

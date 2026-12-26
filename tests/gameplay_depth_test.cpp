@@ -46,6 +46,25 @@ int main() {
     assert(bulletSpeed > lobSpeed * 1.25f);
     assert(lobVz > bulletVz * 1.5f);
 
+    // Long bullet pass (420px downfield) must stay aloft until caught (not drop to z=0 prematurely)
+    blitz::GameState longBullet{};
+    blitz::initTournament(longBullet, 11);
+    longBullet.selectedArchetype = blitz::ArchetypeId::Enforcer;
+    blitz::startNewDrive(longBullet, 20.0f);
+    blitz::stepGame(longBullet, snap, 1.0f / 60.0f);
+    longBullet.offense[1].x = longBullet.offense[0].x + 420.0f;
+    longBullet.offense[1].y = longBullet.offense[0].y;
+    assert(blitz::throwPassToReceiver(longBullet, 1, true));
+    for (int f = 0; f < 45 && longBullet.ball.inFlight && longBullet.phase == blitz::GamePhase::LivePlay; ++f) {
+        // Keep WR1 stationary at 420px so we test exact flight arc reach
+        longBullet.offense[1].x = longBullet.ball.launchX + 420.0f;
+        longBullet.offense[1].y = longBullet.offense[0].y;
+        blitz::stepGame(longBullet, blitz::InputState{}, 1.0f / 60.0f);
+    }
+    assert(longBullet.phase == blitz::GamePhase::LivePlay);
+    assert(!longBullet.ball.inFlight);
+    assert(longBullet.ball.carrierIndex == 1);
+
     // 2. #54: User-timed DB jump interception on defense
     blitz::GameState intState{};
     blitz::initTournament(intState, 22);
@@ -77,6 +96,27 @@ int main() {
     assert(intState.lastPlayWasInterception);
     assert(intState.calloutBanner == "INTERCEPTED! +3");
     assert(hasSfx(intState, blitz::SfxId::TurnoverStinger));
+
+    // Non-leaping defender at chest-high pass (12 < z <= 22) produces Pass Breakup (Incomplete)
+    blitz::GameState pbuState{};
+    blitz::initTournament(pbuState, 22);
+    pbuState.playerOnOffense = false;
+    blitz::startNewDrive(pbuState, 25.0f);
+    blitz::stepGame(pbuState, snap, 1.0f / 60.0f);
+    pbuState.ball.inFlight = true;
+    pbuState.ball.carrierIndex = -1;
+    pbuState.ball.targetReceiver = 1;
+    pbuState.ball.x = pbuState.defense[0].x + 6.0f;
+    pbuState.ball.y = pbuState.defense[0].y;
+    pbuState.ball.vx = 0.0f;
+    pbuState.ball.vy = 0.0f;
+    pbuState.ball.z = 18.0f;
+    pbuState.ball.vz = 0.0f;
+    pbuState.ball.maxFlightTime = 2.0f;
+    blitz::stepGame(pbuState, blitz::InputState{}, 1.0f / 60.0f);
+    assert(pbuState.phase == blitz::GamePhase::PlayOver);
+    assert(pbuState.lastOutcome == blitz::PlayOutcome::Incomplete);
+    assert(pbuState.calloutBanner == "PASS BREAKUP!");
 
     // 3. #55: Pre-Snap 2-Point Conversion Blitz PAT after Touchdown
     blitz::GameState patState{};

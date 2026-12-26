@@ -1733,7 +1733,8 @@ inline void setupPreSnapFormation(GameState& state) {
     }
 
     // 5v5 Defense: 0 = Rush LB, 1 = CB1, 2 = CB2, 3 = Free Safety, 4 = Strong LB
-    const DefensePlayId activeDefPlay = state.playerOnOffense ? DefensePlayId::ManBlitz : state.selectedDefensePlay;
+    const bool isVersusMode = (state.localPlayMode == LocalPlayMode::CouchVersus && state.localPlayerCount >= 2);
+    const DefensePlayId activeDefPlay = (state.playerOnOffense && !isVersusMode) ? DefensePlayId::ManBlitz : state.selectedDefensePlay;
     if (activeDefPlay == DefensePlayId::Cover2Zone) {
         state.defense[0] = PlayerEntity{clampFieldX(losX + 46.0f), midY, 0.0f, 0.0f, 17.0f, 0.0f, false, false, 0, 0.0f};
         state.defense[1] = PlayerEntity{clampFieldX(losX + 78.0f), midY - 135.0f, 0.0f, 0.0f, 16.0f, 0.0f, false, false, 1, 0.0f};
@@ -2192,11 +2193,12 @@ inline bool throwPassToReceiver(GameState& state, int receiverIndex, bool isBull
     state.ball.y = qb.y;
     state.ball.vx = (dx / dist) * passSpeed;
     state.ball.vy = (dy / dist) * passSpeed;
-    const float gravity = isHalftimeChaosActive(state, HalftimeChaosId::LowGravity) ? 340.0f : 560.0f;
+    const float baseGravity = isHalftimeChaosActive(state, HalftimeChaosId::LowGravity) ? 340.0f : 560.0f;
+    const float gravity = isBullet ? (baseGravity * 0.50f) : baseGravity;
     const float estFlight = dist / passSpeed;
     state.ball.z = 16.0f;
     state.ball.vz = isBullet
-        ? std::clamp(0.5f * gravity * estFlight * 0.28f, 35.0f, 110.0f)
+        ? std::clamp(0.5f * gravity * estFlight * 1.05f, 40.0f, 130.0f)
         : std::clamp(0.5f * gravity * estFlight, 145.0f, 360.0f);
     emitSfx(state, SfxId::PassThrow);
     return true;
@@ -2473,8 +2475,9 @@ inline void finishPlay(GameState& state, PlayOutcome outcome, float spotYards) {
             showCallout(state, "CPU TOUCHDOWN!", 1.4f);
         }
         state.patForOffense = state.playerOnOffense;
+        const bool isVersusMode = (state.localPlayMode == LocalPlayMode::CouchVersus && state.localPlayerCount >= 2);
         const int targetScore = getMatchTargetScore(state);
-        state.patChoiceAvailable = (state.playerOnOffense &&
+        state.patChoiceAvailable = ((state.playerOnOffense || isVersusMode) &&
                                     state.scoreOffense < targetScore &&
                                     state.scoreDefense < targetScore);
         state.screenShakeTimer = 0.35f;
@@ -3180,8 +3183,9 @@ inline void stepGame(GameState& state, const std::array<InputState, kMaxLocalPla
     }
 
     if (state.phase == GamePhase::PlayOver) {
+        const InputState& scorerIn = inputs[static_cast<size_t>(getPrimaryOffenseSlot(state))];
         if (state.patChoiceAvailable &&
-            (input.actionXPressed || input.actionLBPressed)) {
+            (scorerIn.actionXPressed || scorerIn.actionLBPressed)) {
             startBlitzPatAttempt(state);
             return;
         }
@@ -3403,9 +3407,14 @@ inline void stepGame(GameState& state, const std::array<InputState, kMaxLocalPla
         state.defJumpTimer = std::max(0.0f, state.defJumpTimer - dt);
         const float jp = 1.0f - (state.defJumpTimer / 0.34f);
         const int cdIdx = std::clamp(state.controlledDefenseIndex, 0, kPlayersPerSide - 1);
-        state.defense[static_cast<size_t>(cdIdx)].z = std::sin(jp * 3.14159265f) * 38.0f;
-        if (state.defJumpTimer <= 0.0f) {
-            state.defense[static_cast<size_t>(cdIdx)].z = 0.0f;
+        for (int i = 0; i < kPlayersPerSide; ++i) {
+            state.defense[static_cast<size_t>(i)].z = (i == cdIdx && state.defJumpTimer > 0.0f)
+                ? (std::sin(jp * 3.14159265f) * 38.0f)
+                : 0.0f;
+        }
+    } else {
+        for (auto& d : state.defense) {
+            d.z = 0.0f;
         }
     }
     if (state.diveTimer > 0.0f) {
@@ -3570,7 +3579,8 @@ inline void stepGame(GameState& state, const std::array<InputState, kMaxLocalPla
             state.ball.flightTimer += dt;
             state.ball.x += state.ball.vx * dt;
             state.ball.y += state.ball.vy * dt;
-            const float gravity = isHalftimeChaosActive(state, HalftimeChaosId::LowGravity) ? 340.0f : 560.0f;
+            const float baseGravity = isHalftimeChaosActive(state, HalftimeChaosId::LowGravity) ? 340.0f : 560.0f;
+            const float gravity = state.ball.isBulletPass ? (baseGravity * 0.50f) : baseGravity;
             state.ball.vz -= gravity * dt;
             state.ball.z = std::max(0.0f, state.ball.z + state.ball.vz * dt);
             // Check user-timed interception or deflection by player-controlled defender
@@ -3578,7 +3588,7 @@ inline void stepGame(GameState& state, const std::array<InputState, kMaxLocalPla
             const float defReachZ = (pDef.z > 8.0f) ? (pDef.z + 24.0f) : 22.0f;
             if (std::hypot(state.ball.x - pDef.x, state.ball.y - pDef.y) <= 30.0f &&
                 state.ball.z <= defReachZ) {
-                if (state.defJumpTimer > 0.0f || state.ball.z <= 22.0f) {
+                if (state.defJumpTimer > 0.0f || state.ball.z <= 12.0f) {
                     state.lastPlayWasInterception = true;
                     finishPlay(state, PlayOutcome::FumbleTurnover, xToYard(state.ball.x));
                 } else {
@@ -3890,7 +3900,8 @@ inline void stepGame(GameState& state, const std::array<InputState, kMaxLocalPla
 
         state.ball.x += state.ball.vx * dt;
         state.ball.y += state.ball.vy * dt;
-        const float ballGravity = isHalftimeChaosActive(state, HalftimeChaosId::LowGravity) ? 340.0f : 560.0f;
+        const float baseBallGravity = isHalftimeChaosActive(state, HalftimeChaosId::LowGravity) ? 340.0f : 560.0f;
+        const float ballGravity = state.ball.isBulletPass ? (baseBallGravity * 0.50f) : baseBallGravity;
         state.ball.vz -= ballGravity * dt;
         state.ball.z = std::max(0.0f, state.ball.z + state.ball.vz * dt);
 
