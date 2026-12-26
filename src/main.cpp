@@ -879,6 +879,21 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
         SDL_RenderFillRect(r, &fanBot);
     }
 
+    // Stadium Jumbotron (BLITZTRON)
+    {
+        SDL_Rect jFrame{500 + shakeX, static_cast<int>(blitz::kFieldTopY) - 52 + shakeY, 280, 26};
+        SDL_SetRenderDrawColor(r, 9, 14, 28, 245);
+        SDL_RenderFillRect(r, &jFrame);
+        SDL_SetRenderDrawColor(r, 250, 204, 21, 255);
+        SDL_RenderDrawRect(r, &jFrame);
+        const char* jMsg = "BLITZ STADIUM";
+        if (state.gamebreakerTimer > 0.0f) jMsg = "GAMEBREAKER!";
+        else if (state.phase == blitz::GamePhase::PlayOver && state.lastOutcome == blitz::PlayOutcome::Touchdown) jMsg = "TOUCHDOWN!";
+        else if (state.onFireActive) jMsg = "HE'S ON FIRE!";
+        else if (state.down == 4) jMsg = "4TH DOWN!";
+        drawText(r, jFrame.x + 22, jFrame.y + 6, 2, jMsg, 250, 204, 21);
+    }
+
     // Turf with alternating 5-yard mow stripes
     SDL_Rect field{
         static_cast<int>(blitz::kFieldLeftX) + shakeX,
@@ -1114,14 +1129,21 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
         const bool isThrow = (i == 0 && !state.ball.inFlight && state.ball.carrierIndex == 0 &&
                               state.phase == blitz::GamePhase::LivePlay);
         const bool isCatch = (i > 0 && state.ball.inFlight && state.ball.targetReceiver == static_cast<int>(i));
+        const bool isCelebrating = (state.phase == blitz::GamePhase::PlayOver &&
+                                    state.lastOutcome == blitz::PlayOutcome::Touchdown &&
+                                    state.playerOnOffense);
+        blitz::PlayerEntity drawOff = off;
+        if (isCelebrating) {
+            drawOff.z = static_cast<float>(std::abs(static_cast<int>((ticks / 90 + i * 3) % 10) - 5) * 3);
+        }
         const uint8_t bR = isCtrlOff ? spec.r : 37;
         const uint8_t bG = isCtrlOff ? spec.g : 99;
         const uint8_t bB = isCtrlOff ? spec.b : 235;
         drawFootballPlayerSprite(
-            r, off, offNums[i],
+            r, drawOff, offNums[i],
             bR, bG, bB,
             250, 204, 21,
-            isCtrlOff, isDiving, isSpinning, isStiff, isThrow, isCatch,
+            isCtrlOff, isDiving, isSpinning, isStiff, isThrow, isCatch || isCelebrating,
             shakeX, shakeY, ticks);
 
         // Pass button prompts above receivers when PreSnap or QB is behind LOS
@@ -1764,6 +1786,7 @@ int main(int argc, char* argv[]) {
                     case SDLK_k: case SDLK_2: input.actionBPressed = true; break;
                     case SDLK_l: case SDLK_e: input.actionYPressed = true; break;
                     case SDLK_q: case SDLK_f: input.actionLBPressed = true; break;
+                    case SDLK_r: input.actionRBPressed = true; break;
                     case SDLK_TAB: input.backToDraftPressed = true; break;
                     default: break;
                 }
@@ -1779,6 +1802,7 @@ int main(int argc, char* argv[]) {
                     case SDL_CONTROLLER_BUTTON_B: input.actionBPressed = true; break;
                     case SDL_CONTROLLER_BUTTON_Y: input.actionYPressed = true; break;
                     case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: input.actionLBPressed = true; break;
+                    case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: input.actionRBPressed = true; break;
                     case SDL_CONTROLLER_BUTTON_BACK: input.backToDraftPressed = true; break;
                     case SDL_CONTROLLER_BUTTON_START: input.pausePressed = true; break;
                     default: break;

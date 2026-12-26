@@ -320,6 +320,35 @@ private:
                 buf[static_cast<size_t>(i)] = static_cast<int16_t>(horn * env * 12500.0f);
             }
         }
+
+        // 8: LateralPitch - snappy rising pitch chirp
+        {
+            const int n = kSampleRate * 110 / 1000;
+            auto& buf = sounds_[static_cast<size_t>(SfxId::LateralPitch)];
+            buf.resize(static_cast<size_t>(n));
+            for (int i = 0; i < n; ++i) {
+                const float t = static_cast<float>(i) / kSampleRate;
+                const float p = static_cast<float>(i) / static_cast<float>(n);
+                const float env = std::sin(3.14159265f * p);
+                const float freq = 440.0f + 420.0f * p;
+                buf[static_cast<size_t>(i)] = static_cast<int16_t>(std::sin(kTwoPi * freq * t) * env * 10500.0f);
+            }
+        }
+
+        // 9: GamebreakerChime - power-chord arpeggio + sub drop
+        {
+            const int n = kSampleRate * 480 / 1000;
+            auto& buf = sounds_[static_cast<size_t>(SfxId::GamebreakerChime)];
+            buf.resize(static_cast<size_t>(n));
+            for (int i = 0; i < n; ++i) {
+                const float t = static_cast<float>(i) / kSampleRate;
+                const float p = static_cast<float>(i) / static_cast<float>(n);
+                const float env = std::min(1.0f, p * 18.0f) * (1.0f - 0.45f * p);
+                const float root = (p < 0.33f) ? 220.0f : ((p < 0.66f) ? 277.18f : 329.63f);
+                const float sig = std::tanh(0.8f * (std::sin(kTwoPi * root * t) + std::sin(kTwoPi * root * 1.5f * t)));
+                buf[static_cast<size_t>(i)] = static_cast<int16_t>(sig * env * 13500.0f);
+            }
+        }
     }
 };
 
