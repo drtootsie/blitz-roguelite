@@ -471,13 +471,20 @@ enum class RelicId : uint8_t {
     TeleportPass = 3,
     GiantGoalposts = 4,
     BumperWalls = 5,
-    Count = 6
+    RocketArm = 6,
+    GreasedPig = 7,
+    FourthDownAssassin = 8,
+    Blitzkrieg = 9,
+    IceInVeins = 10,
+    ChainMover = 11,
+    Count = 12
 };
 
 struct RelicSpec {
     RelicId id;
     const char* name;
     const char* shortTag;
+    const char* hudBadge;
     const char* descLine1;
     const char* descLine2;
     uint8_t r;
@@ -485,11 +492,12 @@ struct RelicSpec {
     uint8_t b;
 };
 
-inline constexpr std::array<RelicSpec, 6> kRelics{{
+inline constexpr std::array<RelicSpec, 12> kRelics{{
     {
         RelicId::PermanentOnFire,
         "PERMANENT ON FIRE",
         "SPEED + TURBO",
+        "FIRE",
         "+18 MOVE SPEED",
         "MAX TURBO ALWAYS ON",
         249, 115, 22
@@ -498,6 +506,7 @@ inline constexpr std::array<RelicSpec, 6> kRelics{{
         RelicId::ExplosiveTackles,
         "EXPLOSIVE TACKLES",
         "BLAST + STUN",
+        "BLST",
         "BLAST ON CONTACT (1/PLAY)",
         "+50 SIG SHOCKWAVE",
         239, 68, 68
@@ -506,6 +515,7 @@ inline constexpr std::array<RelicSpec, 6> kRelics{{
         RelicId::MagneticBall,
         "MAGNETIC BALL",
         "CATCH + HOMING",
+        "MAG",
         "+65 CATCH RADIUS",
         "PASSES CURVE TO WR",
         56, 189, 248
@@ -514,6 +524,7 @@ inline constexpr std::array<RelicSpec, 6> kRelics{{
         RelicId::TeleportPass,
         "TELEPORT PASS",
         "INSTANT WARP",
+        "WARP",
         "PASSES WARP TO WR",
         "ZERO FLIGHT TIME",
         168, 85, 247
@@ -522,6 +533,7 @@ inline constexpr std::array<RelicSpec, 6> kRelics{{
         RelicId::GiantGoalposts,
         "GIANT GOALPOSTS",
         "90YD GOAL + PTS",
+        "90YD",
         "TD AT 90 YARD LINE",
         "+2 BONUS TD POINTS",
         250, 204, 21
@@ -530,9 +542,64 @@ inline constexpr std::array<RelicSpec, 6> kRelics{{
         RelicId::BumperWalls,
         "BUMPER WALLS",
         "PINBALL TURF",
+        "BMPR",
         "PASSES BOUNCE SIDELINES",
         "CARRIER WALL BOOST",
         74, 222, 128
+    },
+    {
+        RelicId::RocketArm,
+        "ROCKET ARM",
+        "LASER PASS +35%",
+        "RCKT",
+        "+35 PCT PASS VELOCITY",
+        "FLAT ARC + 25YD +10 GB",
+        251, 146, 60
+    },
+    {
+        RelicId::GreasedPig,
+        "GREASED PIG",
+        "BREAK TACKLES",
+        "SLIP",
+        "SLIP 1ST TACKLE/PLAY",
+        "+20 PCT STIFF & SPIN",
+        244, 114, 182
+    },
+    {
+        RelicId::FourthDownAssassin,
+        "4TH-DOWN ASSASSIN",
+        "CLUTCH 4TH DOWN",
+        "4TH",
+        "4TH DN: +30 PCT SPD",
+        "+25 PCT CAT + 2 TD PTS",
+        192, 132, 252
+    },
+    {
+        RelicId::Blitzkrieg,
+        "BLITZKRIEG",
+        "DEFENSE FURY",
+        "BLTZ",
+        "DEF +25 PCT SPD + RAD",
+        "BIG HIT FUMBLE + STUN",
+        245, 158, 11
+    },
+    {
+        RelicId::IceInVeins,
+        "ICE IN VEINS",
+        "CLUTCH METER",
+        "ICE",
+        "2X GAMEBREAKER GAIN",
+        "+20 PCT CLUTCH SPD/GB+",
+        125, 211, 252
+    },
+    {
+        RelicId::ChainMover,
+        "CHAIN MOVER",
+        "1ST DOWN ENGINE",
+        "20YD",
+        "20YD 1ST DOWNS (-10YD)",
+        "1ST DN: MAX TURBO +1PT",
+        34, 197, 94
     }
 }};
 
@@ -548,7 +615,11 @@ enum class DuoRelicId : uint8_t {
     ShockwaveBlitz = 0,  // ExplosiveTackles + MagneticBall
     WarpInferno = 1,     // PermanentOnFire + TeleportPass
     PinballFortress = 2, // GiantGoalposts + BumperWalls
-    Count = 3
+    CryoCannon = 3,      // RocketArm + IceInVeins
+    PhantomChain = 4,    // GreasedPig + ChainMover
+    ThunderBlitz = 5,    // Blitzkrieg + ExplosiveTackles
+    ClutchReaper = 6,    // FourthDownAssassin + PermanentOnFire
+    Count = 7
 };
 
 struct DuoRelicSpec {
@@ -556,18 +627,20 @@ struct DuoRelicSpec {
     RelicId first;
     RelicId second;
     const char* name;
+    const char* hudBadge;
     const char* desc;
     uint8_t r;
     uint8_t g;
     uint8_t b;
 };
 
-inline constexpr std::array<DuoRelicSpec, 3> kDuoRelics{{
+inline constexpr std::array<DuoRelicSpec, 7> kDuoRelics{{
     {
         DuoRelicId::ShockwaveBlitz,
         RelicId::ExplosiveTackles,
         RelicId::MagneticBall,
         "SHOCKWAVE BLITZ",
+        "SHOCKWAVE",
         "190PX BLAST + MAGNET CATCH",
         244, 63, 94
     },
@@ -576,6 +649,7 @@ inline constexpr std::array<DuoRelicSpec, 3> kDuoRelics{{
         RelicId::PermanentOnFire,
         RelicId::TeleportPass,
         "WARP INFERNO",
+        "WARPFIRE",
         "TELEPORT IGNITES +30 SPD",
         245, 158, 11
     },
@@ -584,8 +658,45 @@ inline constexpr std::array<DuoRelicSpec, 3> kDuoRelics{{
         RelicId::GiantGoalposts,
         RelicId::BumperWalls,
         "PINBALL FORTRESS",
+        "PINBALL",
         "FAST SIG + 10PT TDS",
         34, 211, 238
+    },
+    {
+        DuoRelicId::CryoCannon,
+        RelicId::RocketArm,
+        RelicId::IceInVeins,
+        "CRYO CANNON",
+        "CRYO",
+        "FROST NOVA ON CATCH +15% PAS",
+        103, 232, 249
+    },
+    {
+        DuoRelicId::PhantomChain,
+        RelicId::GreasedPig,
+        RelicId::ChainMover,
+        "PHANTOM CHAIN",
+        "PHANTOM",
+        "2 SLIPS/PLAY + SURGE +2 PT 1ST",
+        244, 114, 182
+    },
+    {
+        DuoRelicId::ThunderBlitz,
+        RelicId::Blitzkrieg,
+        RelicId::ExplosiveTackles,
+        "THUNDER BLITZ",
+        "THUNDER",
+        "DEF SHOCKWAVE + 2X BLASTS",
+        251, 146, 60
+    },
+    {
+        DuoRelicId::ClutchReaper,
+        RelicId::FourthDownAssassin,
+        RelicId::PermanentOnFire,
+        "CLUTCH REAPER",
+        "REAPER",
+        "3RD/4TH DN OVERDRIVE +2 TD PT",
+        192, 132, 252
     }
 }};
 
@@ -951,13 +1062,19 @@ struct TournamentState {
     bool scoutingBossPreview = false;
 };
 
-inline constexpr std::array<int, 6> kStartingRelicCosts{{
+inline constexpr std::array<int, 12> kStartingRelicCosts{{
     30, // PermanentOnFire
     30, // ExplosiveTackles
     25, // MagneticBall
     35, // TeleportPass
     30, // GiantGoalposts
-    25  // BumperWalls
+    25, // BumperWalls
+    30, // RocketArm
+    30, // GreasedPig
+    25, // FourthDownAssassin
+    30, // Blitzkrieg
+    35, // IceInVeins
+    35  // ChainMover
 }};
 
 inline int getStartingRelicCost(RelicId id) {
@@ -1021,6 +1138,9 @@ struct GameState {
     int selectedRelicChoice = 0;
     int lastUnlockedDuo = -1;
     bool explosiveTackleUsedThisPlay = false;
+    int explosiveTackleCountThisPlay = 0;
+    int greasedSlipsUsedThisPlay = 0;
+    float phantomSurgeTimer = 0.0f;
     float warpInfernoTimer = 0.0f;
 
     // Wave 4: Halftime Chaos Modifiers & Curse / Risk-Reward Pacts
@@ -1138,6 +1258,10 @@ struct GameState {
 
 inline void addGamebreakerMeter(GameState& state, float amount) {
     if (state.gamebreakerTimer > 0.0f) return;
+    if (static_cast<size_t>(RelicId::IceInVeins) < state.ownedRelics.size() &&
+        state.ownedRelics[static_cast<size_t>(RelicId::IceInVeins)]) {
+        amount *= 2.0f;
+    }
     state.gamebreakerMeter = std::clamp(state.gamebreakerMeter + amount, 0.0f, 100.0f);
 }
 
@@ -1499,8 +1623,9 @@ inline void generateRelicChoices(GameState& state) {
 
     const int offset = ((state.tournament.runSeed * 3 + state.tournament.currentRound * 5) % poolCount + poolCount) % poolCount;
     const int pickCount = std::min(3, poolCount);
+    const int step = (poolCount > 4) ? 5 : 2;
     for (int i = 0; i < pickCount; ++i) {
-        const int idx = (offset + i * 2) % poolCount;
+        const int idx = (offset + i * step) % poolCount;
         // Avoid duplicates if poolCount and step=2 collide
         RelicId chosen = pool[static_cast<size_t>(idx)];
         bool dup = false;
@@ -1543,6 +1668,12 @@ inline void grantRelic(GameState& state, RelicId id) {
     state.ownedRelics[idx] = true;
     state.lastUnlockedDuo = -1;
 
+    if (id == RelicId::ChainMover && state.playerOnOffense) {
+        state.firstDownLineYards = std::min(
+            state.firstDownLineYards,
+            std::min(100.0f, state.lineOfScrimmageYards + 20.0f));
+    }
+
     for (const auto& duo : kDuoRelics) {
         const auto dIdx = static_cast<size_t>(duo.id);
         if (!state.ownedDuos[dIdx] && hasRelic(state, duo.first) && hasRelic(state, duo.second)) {
@@ -1550,6 +1681,21 @@ inline void grantRelic(GameState& state, RelicId id) {
             state.lastUnlockedDuo = static_cast<int>(duo.id);
         }
     }
+}
+
+inline float getEffectiveFirstDownYards(const GameState& state) {
+    if (state.playerOnOffense && hasRelic(state, RelicId::ChainMover)) {
+        return 20.0f;
+    }
+    return kFirstDownYards;
+}
+
+inline bool isIceInVeinsClutchActive(const GameState& state) {
+    if (!hasRelic(state, RelicId::IceInVeins)) return false;
+    const bool tiedOrBehind = state.playerOnOffense
+        ? (state.scoreOffense <= state.scoreDefense)
+        : (state.scoreDefense <= state.scoreOffense);
+    return tiedOrBehind || (state.quarter >= 4);
 }
 
 inline bool hasCurse(const GameState& state, CurseId id) {
@@ -1682,6 +1828,9 @@ inline void setupPreSnapFormation(GameState& state) {
     state.playElapsed = 0.0f;
     state.controlledOffenseIndex = 0;
     state.explosiveTackleUsedThisPlay = false;
+    state.explosiveTackleCountThisPlay = 0;
+    state.greasedSlipsUsedThisPlay = 0;
+    state.phantomSurgeTimer = 0.0f;
     state.warpInfernoTimer = 0.0f;
     state.lateHitsThisPlay = 0;
     state.playOverTotalElapsed = 0.0f;
@@ -1785,7 +1934,7 @@ inline void setupPreSnapFormation(GameState& state) {
 inline void startNewDrive(GameState& state, float startYards = 20.0f) {
     state.down = 1;
     state.lineOfScrimmageYards = std::clamp(startYards, 5.0f, 95.0f);
-    state.firstDownLineYards = std::min(100.0f, state.lineOfScrimmageYards + kFirstDownYards);
+    state.firstDownLineYards = std::min(100.0f, state.lineOfScrimmageYards + getEffectiveFirstDownYards(state));
     state.turboMeter = 100.0f;
     setupPreSnapFormation(state);
 }
@@ -1990,6 +2139,9 @@ inline void confirmDraftAndStart(GameState& state, int seed = 0) {
     state.selectedRelicChoice = 0;
     state.lastUnlockedDuo = -1;
     state.explosiveTackleUsedThisPlay = false;
+    state.explosiveTackleCountThisPlay = 0;
+    state.greasedSlipsUsedThisPlay = 0;
+    state.phantomSurgeTimer = 0.0f;
     state.warpInfernoTimer = 0.0f;
     state.halftimeTriggered = false;
     state.activeHalftimeChaos = HalftimeChaosId::None;
@@ -2017,17 +2169,39 @@ inline void confirmDraftAndStart(GameState& state, int seed = 0) {
     state.phase = GamePhase::Bracket;
 }
 
-inline void triggerShockwaveBlast(GameState& state, float originX, float originY, float radius, float pushDist, float stunSec) {
-    for (auto& def : state.defense) {
-        const float dx = def.x - originX;
-        const float dy = def.y - originY;
+inline void applyShockwaveToRoster(std::array<PlayerEntity, kPlayersPerSide>& roster,
+                                   float originX, float originY, float radius,
+                                   float pushDist, float stunSec, int excludeIdx = -1) {
+    for (int i = 0; i < static_cast<int>(roster.size()); ++i) {
+        if (i == excludeIdx) continue;
+        auto& p = roster[static_cast<size_t>(i)];
+        const float dx = p.x - originX;
+        const float dy = p.y - originY;
         const float dist = std::hypot(dx, dy);
         if (dist < radius && dist > 0.001f) {
-            def.x = clampFieldX(def.x + (dx / dist) * pushDist);
-            def.y = clampFieldY(def.y + (dy / dist) * pushDist);
-            def.stunTimer = std::max(def.stunTimer, stunSec);
+            p.x = clampFieldX(p.x + (dx / dist) * pushDist);
+            p.y = clampFieldY(p.y + (dy / dist) * pushDist);
+            p.stunTimer = std::max(p.stunTimer, stunSec);
         }
     }
+}
+
+inline void triggerShockwaveBlast(GameState& state, float originX, float originY, float radius, float pushDist, float stunSec) {
+    applyShockwaveToRoster(state.defense, originX, originY, radius, pushDist, stunSec);
+}
+
+inline void triggerOffenseShockwaveBlast(GameState& state, float originX, float originY,
+                                         float radius, float pushDist, float stunSec,
+                                         int excludeIdx = -1) {
+    applyShockwaveToRoster(state.offense, originX, originY, radius, pushDist, stunSec, excludeIdx);
+}
+
+inline float computePassGravity(const GameState& state, bool isBullet) {
+    float baseGravity = isHalftimeChaosActive(state, HalftimeChaosId::LowGravity) ? 340.0f : 560.0f;
+    if (state.playerOnOffense && hasRelic(state, RelicId::RocketArm)) {
+        baseGravity *= 0.80f;
+    }
+    return isBullet ? (baseGravity * 0.50f) : baseGravity;
 }
 
 inline bool activateGamebreaker(GameState& state) {
@@ -2035,7 +2209,7 @@ inline bool activateGamebreaker(GameState& state) {
         return false;
     }
     state.gamebreakerMeter = 0.0f;
-    state.gamebreakerTimer = 8.0f;
+    state.gamebreakerTimer = hasRelic(state, RelicId::IceInVeins) ? 10.0f : 8.0f;
     state.gamebreakerShieldUsed = false;
     state.turboMeter = 100.0f;
     state.screenShakeTimer = 0.25f;
@@ -2157,6 +2331,15 @@ inline bool throwPassToReceiver(GameState& state, int receiverIndex, bool isBull
     if (isBullet) {
         passSpeed *= 1.38f;
     }
+    if (state.playerOnOffense && hasRelic(state, RelicId::RocketArm)) {
+        passSpeed *= 1.35f;
+    }
+    if (state.playerOnOffense && hasDuoRelic(state, DuoRelicId::CryoCannon)) {
+        passSpeed *= 1.15f;
+    }
+    if (state.playerOnOffense && hasRelic(state, RelicId::FourthDownAssassin) && state.down == kMaxDowns) {
+        passSpeed *= 1.25f;
+    }
     if ((state.selectedArchetype == ArchetypeId::Sharpshooter ||
          state.selectedArchetype == ArchetypeId::IronLegend) &&
         state.signatureActiveTimer > 0.0f) {
@@ -2193,8 +2376,7 @@ inline bool throwPassToReceiver(GameState& state, int receiverIndex, bool isBull
     state.ball.y = qb.y;
     state.ball.vx = (dx / dist) * passSpeed;
     state.ball.vy = (dy / dist) * passSpeed;
-    const float baseGravity = isHalftimeChaosActive(state, HalftimeChaosId::LowGravity) ? 340.0f : 560.0f;
-    const float gravity = isBullet ? (baseGravity * 0.50f) : baseGravity;
+    const float gravity = computePassGravity(state, isBullet);
     const float estFlight = dist / passSpeed;
     state.ball.z = 16.0f;
     state.ball.vz = isBullet
@@ -2278,7 +2460,11 @@ inline bool triggerWallJukeOrSpin(GameState& state) {
     if (!spendStreetTurbo(state, 12.0f)) return false;
     state.spinTimer = 0.34f;
     state.moveCooldown = 0.42f;
-    triggerShockwaveBlast(state, ctrl.x, ctrl.y, 50.0f, 40.0f, 0.50f);
+    const float spinStun = hasRelic(state, RelicId::Blitzkrieg) ? 1.00f : 0.50f;
+    triggerShockwaveBlast(state, ctrl.x, ctrl.y, 50.0f, 40.0f, spinStun);
+    if (hasRelic(state, RelicId::Blitzkrieg)) {
+        addGamebreakerMeter(state, 8.0f);
+    }
     showCallout(state, "SPIN MOVE!");
     return true;
 }
@@ -2308,7 +2494,9 @@ inline bool triggerStiffArm(GameState& state) {
     state.moveCooldown = 0.48f;
 
     bool shovedAny = false;
-    const float push = 72.0f * (0.80f + 0.35f * spec.tackleForce);
+    const float greaseMult = hasRelic(state, RelicId::GreasedPig) ? 1.20f : 1.0f;
+    const float push = 72.0f * (0.80f + 0.35f * spec.tackleForce) * greaseMult;
+    const float stiffStun = hasRelic(state, RelicId::Blitzkrieg) ? 1.40f : 0.90f;
     for (auto& def : state.defense) {
         const float dx = def.x - ctrl.x;
         const float dy = def.y - ctrl.y;
@@ -2316,12 +2504,15 @@ inline bool triggerStiffArm(GameState& state) {
         if (dist <= 60.0f && dist > 0.001f) {
             def.x = clampFieldX(def.x + (dx / dist) * push);
             def.y = clampFieldY(def.y + (dy / dist) * push);
-            def.stunTimer = std::max(def.stunTimer, 0.90f);
+            def.stunTimer = std::max(def.stunTimer, stiffStun);
             shovedAny = true;
         }
     }
     if (shovedAny) {
         state.turboMeter = std::min(100.0f, state.turboMeter + 6.0f);
+        if (hasRelic(state, RelicId::Blitzkrieg)) {
+            addGamebreakerMeter(state, 8.0f);
+        }
         state.screenShakeTimer = 0.10f;
     }
     showCallout(state, "STIFF-ARM!");
@@ -2452,6 +2643,13 @@ inline void finishPlay(GameState& state, PlayOutcome outcome, float spotYards) {
         if (hasDuoRelic(state, DuoRelicId::PinballFortress)) {
             pts += 1;
         }
+        if (state.playerOnOffense && hasRelic(state, RelicId::FourthDownAssassin) && state.down == kMaxDowns) {
+            pts += 2;
+            addGamebreakerMeter(state, 15.0f);
+        }
+        if (state.playerOnOffense && hasDuoRelic(state, DuoRelicId::ClutchReaper) && state.down >= 3) {
+            pts += 2;
+        }
         if (hasCurse(state, CurseId::BloodPact)) {
             pts += 3;
         }
@@ -2537,8 +2735,16 @@ inline void finishPlay(GameState& state, PlayOutcome outcome, float spotYards) {
         recordOnFirePlaySuccess(state);
         state.down = 1;
         state.lineOfScrimmageYards = std::clamp(spotYards, 1.0f, 99.0f);
-        state.firstDownLineYards = std::min(100.0f, state.lineOfScrimmageYards + kFirstDownYards);
-        showCallout(state, "30YD FIRST DOWN!", 1.2f);
+        state.firstDownLineYards = std::min(100.0f, state.lineOfScrimmageYards + getEffectiveFirstDownYards(state));
+        if (state.playerOnOffense && hasRelic(state, RelicId::ChainMover)) {
+            state.turboMeter = 100.0f;
+            state.scoreOffense += 1;
+            addGamebreakerMeter(state, 10.0f);
+            if (hasDuoRelic(state, DuoRelicId::PhantomChain)) {
+                state.scoreOffense += 1;
+            }
+        }
+        showCallout(state, "FIRST DOWN!", 1.2f);
         emitSfx(state, SfxId::FirstDownStinger);
         emitSfx(state, SfxId::Whistle);
         emitSfx(state, SfxId::CrowdCheer);
@@ -2551,13 +2757,21 @@ inline void finishPlay(GameState& state, PlayOutcome outcome, float spotYards) {
     state.lineOfScrimmageYards = std::clamp(spotYards, 1.0f, 99.0f);
     if (state.lineOfScrimmageYards >= state.firstDownLineYards) {
         state.down = 1;
-        state.firstDownLineYards = std::min(100.0f, state.lineOfScrimmageYards + kFirstDownYards);
+        state.firstDownLineYards = std::min(100.0f, state.lineOfScrimmageYards + getEffectiveFirstDownYards(state));
         state.lastOutcome = PlayOutcome::FirstDown;
         if (state.playerOnOffense) {
             recordOnFirePlaySuccess(state);
             addGamebreakerMeter(state, 20.0f);
+            if (hasRelic(state, RelicId::ChainMover)) {
+                state.turboMeter = 100.0f;
+                state.scoreOffense += 1;
+                addGamebreakerMeter(state, 10.0f);
+                if (hasDuoRelic(state, DuoRelicId::PhantomChain)) {
+                    state.scoreOffense += 1;
+                }
+            }
         }
-        showCallout(state, "30YD FIRST DOWN!", 1.2f);
+        showCallout(state, "FIRST DOWN!", 1.2f);
         emitSfx(state, SfxId::FirstDownStinger);
         emitSfx(state, SfxId::CrowdCheer);
     } else {
@@ -3382,6 +3596,9 @@ inline void stepGame(GameState& state, const std::array<InputState, kMaxLocalPla
     if (state.warpInfernoTimer > 0.0f) {
         state.warpInfernoTimer = std::max(0.0f, state.warpInfernoTimer - dt);
     }
+    if (state.phantomSurgeTimer > 0.0f) {
+        state.phantomSurgeTimer = std::max(0.0f, state.phantomSurgeTimer - dt);
+    }
     if (state.moveCooldown > 0.0f) {
         state.moveCooldown = std::max(0.0f, state.moveCooldown - dt);
     }
@@ -3490,6 +3707,9 @@ inline void stepGame(GameState& state, const std::array<InputState, kMaxLocalPla
 
         // Move all human-controlled defenders (supports 1P and 2-4P Couch Co-Op Defense)
         std::array<bool, kPlayersPerSide> humanDefControlled{};
+        const float defBlitzMult = hasRelic(state, RelicId::Blitzkrieg) ? 1.25f : 1.0f;
+        const float defFourthMult = (hasRelic(state, RelicId::FourthDownAssassin) && state.down == kMaxDowns) ? 1.25f : 1.0f;
+        const float defIceMult = isIceInVeinsClutchActive(state) ? 1.20f : 1.0f;
         for (int s = 0; s < state.localPlayerCount; ++s) {
             const int dIdx = state.localDefenseSlot[static_cast<size_t>(s)];
             if (dIdx < 0 || dIdx >= kPlayersPerSide) continue;
@@ -3506,15 +3726,16 @@ inline void stepGame(GameState& state, const std::array<InputState, kMaxLocalPla
                 if (usingTurbo) {
                     state.turboMeter = std::max(0.0f, state.turboMeter - 32.0f * dt);
                 } else {
-                    state.turboMeter = std::min(100.0f, state.turboMeter + 24.0f * dt);
+                    const float defRegenMult = isIceInVeinsClutchActive(state) ? 1.25f : 1.0f;
+                    state.turboMeter = std::min(100.0f, state.turboMeter + 24.0f * defRegenMult * dt);
                 }
             }
             if (isPrimary && state.diveTimer > 0.0f) {
-                const float dSpd = spec.turboSpeed * 1.35f;
+                const float dSpd = spec.turboSpeed * 1.35f * defBlitzMult * defFourthMult * defIceMult;
                 pDef.vx = state.diveDirX * dSpd;
                 pDef.vy = state.diveDirY * dSpd;
             } else {
-                const float spd = usingTurbo ? spec.turboSpeed : spec.baseSpeed;
+                const float spd = (usingTurbo ? spec.turboSpeed : spec.baseSpeed) * defBlitzMult * defFourthMult * defIceMult;
                 pDef.vx = mx * spd;
                 pDef.vy = my * spd;
             }
@@ -3650,12 +3871,26 @@ inline void stepGame(GameState& state, const std::array<InputState, kMaxLocalPla
             if (!state.ball.inFlight && state.ball.carrierIndex >= 0) {
                 const auto& carrier = state.offense[state.ball.carrierIndex];
                 const float tDist = std::hypot(def.x - carrier.x, def.y - carrier.y);
-                const float effRad = (i == state.controlledDefenseIndex && state.diveTimer > 0.0f)
+                float effRad = (i == state.controlledDefenseIndex && state.diveTimer > 0.0f)
                     ? (opp.tackleRadius + 16.0f)
                     : opp.tackleRadius;
+                if (humanDefControlled[static_cast<size_t>(i)]) {
+                    if (hasRelic(state, RelicId::Blitzkrieg)) effRad += 12.0f;
+                    if (hasDuoRelic(state, DuoRelicId::ThunderBlitz)) effRad += 8.0f;
+                }
                 if (tDist <= effRad) {
                     state.screenShakeTimer = 0.24f;
-                    if (i == state.controlledDefenseIndex && state.diveTimer > 0.0f) {
+                    const bool blitzFumble = (humanDefControlled[static_cast<size_t>(i)] &&
+                                              hasRelic(state, RelicId::Blitzkrieg) &&
+                                              tDist <= opp.tackleRadius * 0.85f);
+                    if (humanDefControlled[static_cast<size_t>(i)] && hasRelic(state, RelicId::Blitzkrieg)) {
+                        addGamebreakerMeter(state, 10.0f);
+                    }
+                    if (humanDefControlled[static_cast<size_t>(i)] && hasDuoRelic(state, DuoRelicId::ThunderBlitz)) {
+                        state.screenShakeTimer = 0.30f;
+                        triggerOffenseShockwaveBlast(state, def.x, def.y, 160.0f, 85.0f, 1.2f, state.ball.carrierIndex);
+                    }
+                    if ((i == state.controlledDefenseIndex && state.diveTimer > 0.0f) || blitzFumble) {
                         addGamebreakerMeter(state, 22.0f);
                         finishPlay(state, PlayOutcome::FumbleTurnover, xToYard(carrier.x));
                     } else {
@@ -3736,7 +3971,8 @@ inline void stepGame(GameState& state, const std::array<InputState, kMaxLocalPla
     } else if (state.wallRunActive) {
         state.turboMeter = std::max(0.0f, state.turboMeter - 10.0f * dt);
     } else if (!noTurboRegen) {
-        state.turboMeter = std::min(100.0f, state.turboMeter + 22.0f * stadiumTurboMult * dt);
+        const float iceRegenMult = isIceInVeinsClutchActive(state) ? 1.25f : 1.0f;
+        state.turboMeter = std::min(100.0f, state.turboMeter + 22.0f * stadiumTurboMult * iceRegenMult * dt);
     }
 
     float moveSpeed = usingTurbo ? spec.turboSpeed : spec.baseSpeed;
@@ -3749,8 +3985,20 @@ inline void stepGame(GameState& state, const std::array<InputState, kMaxLocalPla
     if (state.warpInfernoTimer > 0.0f) {
         moveSpeed *= 1.30f;
     }
+    if (state.phantomSurgeTimer > 0.0f) {
+        moveSpeed *= 1.20f;
+    }
     if (hasDuoRelic(state, DuoRelicId::ShockwaveBlitz)) {
         moveSpeed *= 1.12f;
+    }
+    if (state.playerOnOffense && hasRelic(state, RelicId::FourthDownAssassin) && state.down == kMaxDowns) {
+        moveSpeed *= 1.30f;
+    }
+    if (state.playerOnOffense && hasDuoRelic(state, DuoRelicId::ClutchReaper) && state.down >= 3) {
+        moveSpeed *= 1.20f;
+    }
+    if (state.playerOnOffense && isIceInVeinsClutchActive(state)) {
+        moveSpeed *= 1.20f;
     }
     if (hasCurse(state, CurseId::SuddenDeath)) {
         moveSpeed *= 1.25f;
@@ -3762,7 +4010,7 @@ inline void stepGame(GameState& state, const std::array<InputState, kMaxLocalPla
         moveSpeed *= 1.22f;
     }
     if (state.spinTimer > 0.0f) {
-        moveSpeed *= 1.25f;
+        moveSpeed *= hasRelic(state, RelicId::GreasedPig) ? 1.35f : 1.25f;
     }
     if (state.hurdleTimer > 0.0f) {
         moveSpeed *= 1.18f;
@@ -3900,8 +4148,7 @@ inline void stepGame(GameState& state, const std::array<InputState, kMaxLocalPla
 
         state.ball.x += state.ball.vx * dt;
         state.ball.y += state.ball.vy * dt;
-        const float baseBallGravity = isHalftimeChaosActive(state, HalftimeChaosId::LowGravity) ? 340.0f : 560.0f;
-        const float ballGravity = state.ball.isBulletPass ? (baseBallGravity * 0.50f) : baseBallGravity;
+        const float ballGravity = computePassGravity(state, state.ball.isBulletPass);
         state.ball.vz -= ballGravity * dt;
         state.ball.z = std::max(0.0f, state.ball.z + state.ball.vz * dt);
 
@@ -3924,6 +4171,12 @@ inline void stepGame(GameState& state, const std::array<InputState, kMaxLocalPla
         }
         if (hasRelic(state, RelicId::MagneticBall)) {
             catchRadius *= 1.65f;
+        }
+        if (state.playerOnOffense && hasRelic(state, RelicId::FourthDownAssassin) && state.down == kMaxDowns) {
+            catchRadius *= 1.25f;
+        }
+        if (state.playerOnOffense && hasDuoRelic(state, DuoRelicId::ClutchReaper) && state.down >= 3) {
+            catchRadius += 25.0f;
         }
         if (hasDuoRelic(state, DuoRelicId::ShockwaveBlitz)) {
             catchRadius *= 1.20f;
@@ -3949,8 +4202,17 @@ inline void stepGame(GameState& state, const std::array<InputState, kMaxLocalPla
                 state.controlledOffenseIndex = i;
                 syncLocalSlotAssignments(state);
                 addGamebreakerMeter(state, 15.0f);
-                emitSfx(state, SfxId::Catch);
                 const bool longBomb = ((state.offense[i].x - state.ball.launchX) >= 35.0f * kPixelsPerYard);
+                const bool rocketBomb = ((state.offense[i].x - state.ball.launchX) >= 25.0f * kPixelsPerYard);
+                if (state.playerOnOffense && hasRelic(state, RelicId::RocketArm) && rocketBomb) {
+                    addGamebreakerMeter(state, 10.0f);
+                }
+                if (state.playerOnOffense && hasDuoRelic(state, DuoRelicId::CryoCannon)) {
+                    triggerShockwaveBlast(state, state.offense[i].x, state.offense[i].y, 95.0f, 55.0f, 0.85f);
+                    addGamebreakerMeter(state, 10.0f);
+                    state.signatureCooldown = std::max(0.0f, state.signatureCooldown - 1.0f);
+                }
+                emitSfx(state, SfxId::Catch);
                 if (isDivingCatcher) {
                     state.divingCatchActive = false;
                     state.diveTimer = 0.0f;
@@ -3959,6 +4221,8 @@ inline void stepGame(GameState& state, const std::array<InputState, kMaxLocalPla
                     showCallout(state, longBomb ? "FROM DOWNTOWN!" : "DIVING CATCH!", 1.2f);
                 } else if (longBomb) {
                     showCallout(state, "FROM DOWNTOWN!", 1.3f);
+                } else if (hasDuoRelic(state, DuoRelicId::CryoCannon)) {
+                    showCallout(state, "CRYO CANNON!", 1.0f);
                 }
                 break;
             }
@@ -4034,11 +4298,12 @@ inline void stepGame(GameState& state, const std::array<InputState, kMaxLocalPla
             float dmx = vdIn.moveX;
             float dmy = vdIn.moveY;
             const float dml = std::hypot(dmx, dmy);
+            const float vDefBlitz = (!state.playerOnOffense && hasRelic(state, RelicId::Blitzkrieg)) ? 1.25f : 1.0f;
             if (dml > 0.10f || vdIn.actionAPressed || vdIn.actionXPressed) {
                 humanMovedDef = true;
                 if (dml > 1.0f) { dmx /= dml; dmy /= dml; }
-                const float vSpd = vdIn.actionAPressed ? (spec.turboSpeed * 1.28f)
-                    : (vdIn.turboHeld ? spec.turboSpeed : spec.baseSpeed);
+                const float vSpd = (vdIn.actionAPressed ? (spec.turboSpeed * 1.28f)
+                    : (vdIn.turboHeld ? spec.turboSpeed : spec.baseSpeed)) * vDefBlitz;
                 def.vx = dmx * vSpd;
                 def.vy = dmy * vSpd;
                 def.x = clampFieldX(def.x + def.vx * dt);
@@ -4144,20 +4409,52 @@ inline void stepGame(GameState& state, const std::array<InputState, kMaxLocalPla
                 continue;
             }
 
-            // Explosive Tackles: first contact per play triggers shockwave blast instead of tackle
-            if (!sigEvade && !streetEvade && !state.explosiveTackleUsedThisPlay &&
+            // Explosive Tackles: first contact per play triggers shockwave blast instead of tackle (2x with ThunderBlitz)
+            const int maxExplosiveBlasts = hasDuoRelic(state, DuoRelicId::ThunderBlitz) ? 2 : 1;
+            if (!sigEvade && !streetEvade && state.explosiveTackleCountThisPlay < maxExplosiveBlasts &&
                 hasRelic(state, RelicId::ExplosiveTackles) &&
                 tackleDist <= opp.tackleRadius * 1.6f) {
                 state.explosiveTackleUsedThisPlay = true;
+                state.explosiveTackleCountThisPlay += 1;
                 state.screenShakeTimer = 0.28f;
                 const float blastRadius = hasDuoRelic(state, DuoRelicId::ShockwaveBlitz) ? 190.0f : 130.0f;
                 triggerShockwaveBlast(state, carrier.x, carrier.y, blastRadius, 110.0f, 1.4f);
                 continue;
             }
 
-            if (!sigEvade && !streetEvade && tackleDist <= opp.tackleRadius) {
+            // Greased Pig: slip first tackle per play (2x with PhantomChain)
+            const int maxGreasedSlips = hasDuoRelic(state, DuoRelicId::PhantomChain) ? 2 : 1;
+            if (!sigEvade && !streetEvade && state.playerOnOffense &&
+                state.greasedSlipsUsedThisPlay < maxGreasedSlips &&
+                hasRelic(state, RelicId::GreasedPig) &&
+                tackleDist <= opp.tackleRadius) {
+                state.greasedSlipsUsedThisPlay += 1;
+                const float dxG = def.x - carrier.x;
+                const float dyG = def.y - carrier.y;
+                const float dG = std::max(0.001f, std::hypot(dxG, dyG));
+                def.x = clampFieldX(def.x + (dxG / dG) * 52.0f);
+                def.y = clampFieldY(def.y + (dyG / dG) * 52.0f);
+                def.stunTimer = std::max(def.stunTimer, 0.85f);
+                if (hasDuoRelic(state, DuoRelicId::PhantomChain)) {
+                    state.phantomSurgeTimer = 1.8f;
+                }
+                addGamebreakerMeter(state, 10.0f);
+                state.screenShakeTimer = 0.12f;
+                showCallout(state, "GREASED PIG SLIP!", 0.9f);
+                emitSfx(state, SfxId::LateralPitch);
+                continue;
+            }
+
+            const float vsBlitzExtra = (vDefSlot >= 0 && !state.playerOnOffense && hasRelic(state, RelicId::Blitzkrieg)) ? 12.0f : 0.0f;
+            if (!sigEvade && !streetEvade && tackleDist <= opp.tackleRadius + vsBlitzExtra) {
                 state.screenShakeTimer = 0.22f;
-                if (shouldTackleForceFumble(state, opp, tackleDist)) {
+                const bool vsBlitzFumble = (vDefSlot >= 0 && !state.playerOnOffense &&
+                                            hasRelic(state, RelicId::Blitzkrieg) &&
+                                            tackleDist <= opp.tackleRadius * 0.85f);
+                if (vDefSlot >= 0 && !state.playerOnOffense && hasDuoRelic(state, DuoRelicId::ThunderBlitz)) {
+                    triggerOffenseShockwaveBlast(state, def.x, def.y, 160.0f, 85.0f, 1.2f, state.ball.carrierIndex);
+                }
+                if (vsBlitzFumble || shouldTackleForceFumble(state, opp, tackleDist)) {
                     finishPlay(state, PlayOutcome::FumbleTurnover, xToYard(carrier.x));
                 } else {
                     finishPlay(state, PlayOutcome::Tackled, xToYard(carrier.x));

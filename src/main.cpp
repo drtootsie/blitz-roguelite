@@ -350,11 +350,13 @@ void renderLockerRoomScreen(SDL_Renderer* r, const blitz::GameState& state) {
         }
     } else if (state.lockerCategory == blitz::LockerCategory::StartingRelics) {
         const int count = static_cast<int>(blitz::kRelics.size());
+        const int cols = 6;
         const int cardW = 192;
-        const int cardH = 400;
-        const int gap = 14;
-        const int startX = (1280 - (count * cardW + (count - 1) * gap)) / 2;
-        const int cardY = 148;
+        const int cardH = 194;
+        const int gapX = 14;
+        const int gapY = 12;
+        const int startX = (1280 - (cols * cardW + (cols - 1) * gapX)) / 2;
+        const int startY = 142;
 
         for (int i = 0; i < count; ++i) {
             const auto& rel = blitz::kRelics[static_cast<size_t>(i)];
@@ -362,7 +364,10 @@ void renderLockerRoomScreen(SDL_Renderer* r, const blitz::GameState& state) {
             const bool unlocked = blitz::isStartingRelicUnlocked(state.meta, rel.id);
             const bool equipped = (state.meta.equippedStartingRelic == i);
             const int cost = blitz::getStartingRelicCost(rel.id);
-            const int cx = startX + i * (cardW + gap);
+            const int col = i % cols;
+            const int row = i / cols;
+            const int cx = startX + col * (cardW + gapX);
+            const int cardY = startY + row * (cardH + gapY);
 
             SDL_Rect card{cx, cardY, cardW, cardH};
             SDL_SetRenderDrawColor(r, selected ? 30 : 20, selected ? 41 : 28, selected ? 59 : 45, 255);
@@ -370,30 +375,30 @@ void renderLockerRoomScreen(SDL_Renderer* r, const blitz::GameState& state) {
             SDL_SetRenderDrawColor(r, selected ? rel.r : 51, selected ? rel.g : 65, selected ? rel.b : 85, 255);
             SDL_RenderDrawRect(r, &card);
 
-            SDL_Rect emblem{cx + 14, cardY + 18, 32, 32};
+            SDL_Rect emblem{cx + 12, cardY + 12, 24, 24};
             SDL_SetRenderDrawColor(r, rel.r, rel.g, rel.b, 255);
             SDL_RenderFillRect(r, &emblem);
-            drawText(r, cx + 54, cardY + 26, 1, rel.shortTag, 148, 163, 184);
-            drawText(r, cx + 14, cardY + 68, 1, rel.name, rel.r, rel.g, rel.b);
-            drawText(r, cx + 14, cardY + 120, 1, rel.descLine1, 226, 232, 240);
-            drawText(r, cx + 14, cardY + 146, 1, rel.descLine2, 203, 213, 225);
+            drawText(r, cx + 42, cardY + 16, 1, rel.shortTag, 148, 163, 184);
+            drawText(r, cx + 12, cardY + 46, 1, rel.name, rel.r, rel.g, rel.b);
+            drawText(r, cx + 12, cardY + 74, 1, rel.descLine1, 226, 232, 240);
+            drawText(r, cx + 12, cardY + 96, 1, rel.descLine2, 203, 213, 225);
 
-            SDL_Rect badge{cx + 14, cardY + 330, cardW - 28, 46};
+            SDL_Rect badge{cx + 12, cardY + 144, cardW - 24, 36};
             if (equipped) {
                 SDL_SetRenderDrawColor(r, 20, 83, 45, 255);
                 SDL_RenderFillRect(r, &badge);
-                drawText(r, cx + 38, cardY + 346, 2, "EQUIPPED", 74, 222, 128);
+                drawText(r, cx + 38, cardY + 154, 2, "EQUIPPED", 74, 222, 128);
             } else if (unlocked) {
                 SDL_SetRenderDrawColor(r, 30, 58, 138, 255);
                 SDL_RenderFillRect(r, &badge);
-                drawText(r, cx + 38, cardY + 346, 2, "A: EQUIP", 147, 197, 253);
+                drawText(r, cx + 38, cardY + 154, 2, "A: EQUIP", 147, 197, 253);
             } else {
                 const bool afford = state.meta.trophyTokens >= cost;
                 SDL_SetRenderDrawColor(r, afford ? 120 : 51, afford ? 53 : 65, afford ? 15 : 85, 255);
                 SDL_RenderFillRect(r, &badge);
                 char costBuf[32];
                 std::snprintf(costBuf, sizeof(costBuf), "BUY: %d TOK", cost);
-                drawText(r, cx + 24, cardY + 346, 2, costBuf, afford ? 250 : 148, afford ? 204 : 163, afford ? 21 : 184);
+                drawText(r, cx + 24, cardY + 154, 2, costBuf, afford ? 250 : 148, afford ? 204 : 163, afford ? 21 : 184);
             }
         }
     } else {
@@ -712,9 +717,10 @@ void renderRelicDraftScreen(SDL_Renderer* r, const blitz::GameState& state) {
     }
 
     char ownedBuf[96];
-    std::snprintf(ownedBuf, sizeof(ownedBuf), "OWNED RELICS: %d/6   DUO SYNERGIES: %d/3",
-                  blitz::countOwnedRelics(state), blitz::countOwnedDuos(state));
-    drawText(r, 340, 548, 2, ownedBuf, 203, 213, 225);
+    std::snprintf(ownedBuf, sizeof(ownedBuf), "OWNED RELICS: %d/%zu   DUO SYNERGIES: %d/%zu",
+                  blitz::countOwnedRelics(state), blitz::kRelics.size(),
+                  blitz::countOwnedDuos(state), blitz::kDuoRelics.size());
+    drawText(r, 310, 548, 2, ownedBuf, 203, 213, 225);
     drawText(r, 280, 616, 2, "D-PAD / STICK: PICK    A / SPACE: EQUIP RELIC", 226, 232, 240);
 }
 
@@ -1326,7 +1332,7 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
     const char* qTag = (state.quarter <= 4) ? "Q" : "OT";
 
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-    SDL_Rect bug{hudLeft, hudTop, std::min(880, safe.w - 32), 28};
+    SDL_Rect bug{hudLeft, hudTop, std::min(790, safe.w - 32), 28};
     SDL_SetRenderDrawColor(r, 9, 14, 28, 228);
     SDL_RenderFillRect(r, &bug);
     SDL_SetRenderDrawColor(r, 71, 85, 105, 255);
@@ -1398,11 +1404,48 @@ void renderField(SDL_Renderer* r, const blitz::GameState& state) {
     const bool gbReady = (state.gamebreakerMeter >= 100.0f || state.gamebreakerTimer > 0.0f);
     drawText(r, hx, hudBottom, 2, gbReady ? "GB(Y)!" : "GB", gbReady ? 250 : 192, gbReady ? 204 : 132, gbReady ? 21 : 252);
     hx += gbReady ? 78 : 34;
+    const float gbMaxDur = blitz::hasRelic(state, blitz::RelicId::IceInVeins) ? 10.0f : 8.0f;
     const float gbRatio = (state.gamebreakerTimer > 0.0f)
-        ? (state.gamebreakerTimer / 8.0f)
+        ? (state.gamebreakerTimer / gbMaxDur)
         : (state.gamebreakerMeter / 100.0f);
     drawStatBar(r, hx, hudBottom, barW - 10, 14, gbRatio,
                 gbReady ? 250 : 168, gbReady ? 204 : 85, gbReady ? 21 : 247);
+    hx += (barW - 10) + 14;
+
+    // Top-right Relic Chip Strip (inside safe zone, right of scorebug)
+    const int safeRight = safe.x + safe.w - 8;
+    int rx = bug.x + bug.w + 8;
+    for (size_t ri = 0; ri < blitz::kRelics.size(); ++ri) {
+        if (!state.ownedRelics[ri]) continue;
+        const auto& rel = blitz::kRelics[ri];
+        const int chipW = static_cast<int>(std::strlen(rel.hudBadge)) * 6 + 10;
+        if (rx + chipW > safeRight) break;
+        SDL_Rect chip{rx, hudTop + 2, chipW, 24};
+        SDL_SetRenderDrawColor(r, 15, 23, 42, 230);
+        SDL_RenderFillRect(r, &chip);
+        SDL_SetRenderDrawColor(r, rel.r, rel.g, rel.b, 255);
+        SDL_RenderDrawRect(r, &chip);
+        drawText(r, rx + 5, hudTop + 10, 1, rel.hudBadge, rel.r, rel.g, rel.b);
+        rx += chipW + 5;
+    }
+
+    // Bottom-right Duo Synergy HUD Badges (inside safe zone)
+    int dx = hx;
+    for (size_t di = 0; di < blitz::kDuoRelics.size(); ++di) {
+        if (!state.ownedDuos[di]) continue;
+        const auto& duo = blitz::kDuoRelics[di];
+        char duoTag[32];
+        std::snprintf(duoTag, sizeof(duoTag), "DUO:%s", duo.hudBadge);
+        const int badgeW = static_cast<int>(std::strlen(duoTag)) * 6 + 12;
+        if (dx + badgeW > safeRight) break;
+        SDL_Rect dBadge{dx, hudBottom - 3, badgeW, 20};
+        SDL_SetRenderDrawColor(r, 66, 32, 6, 235);
+        SDL_RenderFillRect(r, &dBadge);
+        SDL_SetRenderDrawColor(r, 250, 204, 21, 255);
+        SDL_RenderDrawRect(r, &dBadge);
+        drawText(r, dx + 6, hudBottom + 3, 1, duoTag, duo.r, duo.g, duo.b);
+        dx += badgeW + 6;
+    }
 
     // Center Banners
     if (state.phase == blitz::GamePhase::Halftime) {
