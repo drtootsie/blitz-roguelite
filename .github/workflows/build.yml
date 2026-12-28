@@ -24,14 +24,14 @@ jobs:
   build-linux:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install SDL2
         run: sudo apt-get update && sudo apt-get install -y cmake pkg-config libsdl2-dev
       - name: Configure & Build
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
       - name: Run Unit Tests
         run: ctest --test-dir build --output-on-failure
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           retention-days: 3
           name: blitz-roguelite-linux
@@ -40,14 +40,14 @@ jobs:
   build-linux-arm64:
     runs-on: ubuntu-24.04-arm
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install SDL2
         run: sudo apt-get update && sudo apt-get install -y cmake pkg-config libsdl2-dev
       - name: Configure & Build
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
       - name: Run Unit Tests
         run: ctest --test-dir build --output-on-failure
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           retention-days: 3
           name: blitz-roguelite-linux-arm64
@@ -57,7 +57,7 @@ jobs:
     if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))) || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Download SDL2 Dev (VC)
         shell: pwsh
         run: |
@@ -72,7 +72,7 @@ jobs:
       - name: Run Unit Tests
         shell: pwsh
         run: ctest --test-dir build -C Release --output-on-failure
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           retention-days: 3
           name: blitz-roguelite-windows
@@ -82,7 +82,7 @@ jobs:
     if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))) || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Setup vcpkg (x64-uwp)
         uses: lukka/run-vcpkg@v11
         with:
@@ -113,7 +113,7 @@ jobs:
           Copy-Item -Recurse uwp\Assets staging\Assets
           $makeappx = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\makeappx.exe" | Select-Object -Last 1 -ExpandProperty FullName
           & $makeappx pack /d staging /p blitz_roguelite.appx /o
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           retention-days: 3
           name: blitz-roguelite-xbox-uwp
